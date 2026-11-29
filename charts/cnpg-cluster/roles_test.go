@@ -150,7 +150,7 @@ func TestRoles_PeopleOwners(t *testing.T) {
 		"clusterName":   "primary-pg",
 		"profile":       "devel",
 		"namespace":     "shared-sso-csb",
-		"peopleProject": "sso",
+		"peopleProject": "shared_sso_csb", // per namespace: <vendor>_<project>_<customer>
 		"peopleOwners":  []any{"keycloak_primary_owner", "haven_primary_owner"},
 		"bootstrap":     map[string]any{"initdb": map[string]any{"database": "placeholder", "owner": "placeholder"}},
 	})
@@ -166,8 +166,8 @@ func TestRoles_PeopleOwners(t *testing.T) {
 		}
 	}
 
-	assert.Equal(t, []any{"keycloak_primary_owner", "haven_primary_owner"}, got["sso_admin"]["inRoles"])
-	assert.Equal(t, map[string]any{"sso_admin": "admin", "sso_observer": "observer", "sso_read": "read"}, labels)
+	assert.Equal(t, []any{"keycloak_primary_owner", "haven_primary_owner"}, got["shared_sso_csb_admin"]["inRoles"])
+	assert.Equal(t, map[string]any{"shared_sso_csb_admin": "admin", "shared_sso_csb_observer": "observer", "shared_sso_csb_read": "read"}, labels)
 
 	_, err = renderDocs(t, map[string]any{
 		"clusterName": "primary-pg", "profile": "devel", "namespace": "ns",

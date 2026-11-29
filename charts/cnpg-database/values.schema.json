@@ -448,6 +448,14 @@
             }
           }
         },
+        "networkPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "dnsTo": { "type": "array", "items": { "type": "object" } }
+          }
+        },
         "resources": {
           "type": "object"
         }

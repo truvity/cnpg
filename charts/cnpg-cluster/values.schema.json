@@ -385,8 +385,8 @@
     },
     "peopleProject": {
       "type": "string",
-      "pattern": "^$|^[a-z][a-z0-9]*$",
-      "description": "The project name that prefixes the three person roles ({project}_admin, _observer, _read). Set: the chart renders those roles, an hba line `hostssl all {project}_admin,{project}_observer,{project}_read all cert clientname=DN map=people` before the catch-all, and one pg_ident rule mapping a client certificate with OU={project}_{level} to that role. Empty = off."
+      "pattern": "^$|^[a-z][a-z0-9_]{0,53}$",
+      "description": "The scope that prefixes the three person roles: the namespace as <vendor>_<project>_<customer> (at most 54 characters, so {scope}_observer fits 63), or a project name on clusters that predate it ({project}_admin, _observer, _read). Set: the chart renders those roles, an hba line `hostssl all {project}_admin,{project}_observer,{project}_read all cert clientname=DN map=people` before the catch-all, and one pg_ident rule mapping a client certificate with OU={project}_{level} to that role. Empty = off."
     },
     "peopleOwners": {
       "type": "array",
