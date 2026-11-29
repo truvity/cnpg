@@ -404,6 +404,15 @@
         }
       }
     },
+    "platformIngress": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The platform's ingress NetworkPolicy on the instances: the operator (8000, 5432), the instances, and cnpg-database grants Jobs (5432). Off by default.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "operatorNamespace": { "type": "string", "description": "The CloudNativePG operator's namespace; empty = cnpg-system." }
+      }
+    },
     "monitoring": {
       "type": "object",
       "additionalProperties": false,

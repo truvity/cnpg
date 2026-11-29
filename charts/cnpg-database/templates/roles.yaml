@@ -128,6 +128,17 @@ spec:
     algorithm: {{ $algo }}
     size: {{ $size | int }}
     rotationPolicy: Always
+    {{- /* The key's encoding: cert-manager's default is PKCS#1 (SEC1 for
+    ECDSA), and the DER output keeps it, but pgjdbc reads only PKCS#8 DER
+    ("Could not read SSL key file ... overrun" on a SEC1 key.der). So asking
+    for DER means PKCS#8 unless an encoding is set; libpq reads a PKCS#8
+    tls.key too. Without DER and without an encoding, nothing is rendered,
+    as before. */}}
+    {{- $outs := $cc.additionalOutputFormats | default $.Values.clientCertificate.additionalOutputFormats | default list }}
+    {{- $enc := $cc.encoding | default $.Values.clientCertificate.encoding | default (ternary "PKCS8" "" (has "DER" $outs)) }}
+    {{- with $enc }}
+    encoding: {{ . }}
+    {{- end }}
   {{- with ($cc.duration | default $.Values.clientCertificate.duration) }}
   duration: {{ . }}
   {{- end }}

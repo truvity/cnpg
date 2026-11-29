@@ -522,6 +522,14 @@ karpenter:
 # series (e.g. cnpg_collector_up), which is what the upstream Grafana
 # dashboard reads. The chart therefore adds no `cluster` relabeling (a target
 # label of that name would move the exporter's to exported_cluster).
+# The platform's ingress policy on the instances (templates/
+# platform-networkpolicy.yaml): the operator, the instances, and the grants
+# Jobs of cnpg-database. Turn it on for a shared cluster whose products
+# render their own ingress policies on it (keycloak-infra does).
+platformIngress:
+  enabled: false
+  operatorNamespace: cnpg-system
+
 monitoring:
   podMonitor:
     # Render the PodMonitor when the PodMonitor API is served.

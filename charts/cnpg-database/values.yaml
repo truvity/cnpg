@@ -121,6 +121,10 @@ clientCertificate:
   duration: ""
   renewBefore: ""
   additionalOutputFormats: []
+  # The private key's encoding, PKCS1 | PKCS8. Empty = PKCS8 when
+  # additionalOutputFormats has DER (pgjdbc reads only PKCS#8 DER), else
+  # cert-manager's default.
+  encoding: ""
 
 # Default issuer for client certificates. Empty name = the platform's
 # naming contract, ClusterIssuer cnpg-<namespace>-<clusterName>.
