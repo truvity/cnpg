@@ -17,6 +17,7 @@ render instead of surfacing as a Database that never reconciles.
                 never privileged; never pg_*; the client certificate's
                 commonName is the role name, so the name must be stable */}}
 {{- $v := .Values }}
+{{- $eff := include "cnpg-database.effective" . | fromJson }}
 {{- if not $v.clusterName }}
 {{- fail "clusterName is required" }}
 {{- end }}
@@ -30,20 +31,20 @@ render instead of surfacing as a Database that never reconciles.
 {{- if and $expect.clusterName (ne $expect.clusterName $v.clusterName) }}
 {{- fail (printf "clusterName must be %q (got %q)" $expect.clusterName $v.clusterName) }}
 {{- end }}
-{{- if and $expect.databaseName (ne $expect.databaseName ($v.databaseName | default "")) }}
-{{- fail (printf "databaseName must be %q (got %q)" $expect.databaseName ($v.databaseName | default "")) }}
+{{- if and $expect.databaseName (ne $expect.databaseName ($eff.databaseName | default "")) }}
+{{- fail (printf "databaseName must be %q (got %q)" $expect.databaseName ($eff.databaseName | default "")) }}
 {{- end }}
-{{- if and $expect.owner (ne $expect.owner $v.owner) }}
-{{- fail (printf "owner must be %q (got %q)" $expect.owner $v.owner) }}
+{{- if and $expect.owner (ne $expect.owner $eff.owner) }}
+{{- fail (printf "owner must be %q (got %q)" $expect.owner $eff.owner) }}
 {{- end }}
 
 {{- $reservedDB := list "postgres" "template0" "template1" }}
 {{- $dbs := list }}
-{{- if $v.databaseName }}
-{{- $dbs = append $dbs (dict "name" $v.databaseName "owner" $v.owner) }}
+{{- if $eff.databaseName }}
+{{- $dbs = append $dbs (dict "name" $eff.databaseName "owner" $eff.owner) }}
 {{- end }}
 {{- range $v.databases }}
-{{- $dbs = append $dbs (dict "name" .name "owner" (.owner | default $v.owner)) }}
+{{- $dbs = append $dbs (dict "name" .name "owner" (.owner | default $eff.owner)) }}
 {{- end }}
 {{- $seen := dict }}
 {{- range $dbs }}
@@ -67,7 +68,7 @@ render instead of surfacing as a Database that never reconciles.
 
 {{- $forbidden := list "superuser" "replication" "bypassrls" "createrole" "createdb" }}
 {{- $seenRole := dict }}
-{{- range $v.roles }}
+{{- range $eff.roles }}
 {{- $role := . }}
 {{- if not (regexMatch "^[a-z][a-z0-9_-]{0,62}$" .name) }}
 {{- fail (printf "role name %q must match ^[a-z][a-z0-9_-]{0,62}$" .name) }}

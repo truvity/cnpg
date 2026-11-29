@@ -1,14 +1,27 @@
-{{- if .Values.databaseName }}
+{{- $eff := include "cnpg-database.effective" . | fromJson }}
+{{- $slot := include "cnpg-database.slot" . | fromJson }}
+{{- if $eff.databaseName }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:
+  {{- if $slot.on }}
+  {{- /* Never cut: a slot's names are refused, not truncated (guard). */}}
+  name: {{ $slot.stem }}
+  {{- else }}
   name: {{ include "cnpg-database.fullname" . }}
+  {{- end }}
   namespace: {{ include "cnpg-database.namespace" . }}
 spec:
-  name: {{ .Values.databaseName }}
-  owner: {{ .Values.owner }}
+  name: {{ $eff.databaseName }}
+  owner: {{ $eff.owner }}
   cluster:
     name: {{ .Values.clusterName }}
+  {{- with .Values.reclaimPolicy }}
+  databaseReclaimPolicy: {{ . }}
+  {{- end }}
+  {{- if $slot.on }}
+  connectionLimit: {{ (.Values.slot.connectionLimit | default -1) | int }}
+  {{- end }}
 {{- end }}
 {{- range .Values.databases }}
 ---
@@ -19,9 +32,9 @@ metadata:
   namespace: {{ include "cnpg-database.namespace" $ }}
 spec:
   name: {{ .name }}
-  owner: {{ .owner | default $.Values.owner }}
+  owner: {{ .owner | default $eff.owner }}
   ensure: {{ .ensure | default "present" }}
-  {{- with .databaseReclaimPolicy }}
+  {{- with (.databaseReclaimPolicy | default $.Values.reclaimPolicy) }}
   databaseReclaimPolicy: {{ . }}
   {{- end }}
   cluster:
@@ -30,7 +43,7 @@ spec:
   schemas:
     {{- range . }}
     - name: {{ . }}
-      owner: {{ $.Values.owner }}
+      owner: {{ $eff.owner }}
       ensure: present
     {{- end }}
   {{- end }}

@@ -141,3 +141,37 @@ func indexOf(l []any, v string) int {
 
 	return -1
 }
+
+// TestRoles_PeopleOwners: in a cluster several databases share, the people
+// admin role is a member of every database owner, and every people role
+// carries the label a platform's admission policy may exempt.
+func TestRoles_PeopleOwners(t *testing.T) {
+	docs, err := renderDocs(t, map[string]any{
+		"clusterName":   "primary-pg",
+		"profile":       "devel",
+		"namespace":     "shared-sso-csb",
+		"peopleProject": "sso",
+		"peopleOwners":  []any{"keycloak_primary_owner", "haven_primary_owner"},
+		"bootstrap":     map[string]any{"initdb": map[string]any{"database": "placeholder", "owner": "placeholder"}},
+	})
+	require.NoError(t, err)
+
+	got := map[string]map[string]any{}
+	labels := map[string]any{}
+	for _, d := range docs["DatabaseRole"] {
+		spec := d["spec"].(map[string]any)
+		got[spec["name"].(string)] = spec
+		if l, ok := d["metadata"].(map[string]any)["labels"].(map[string]any); ok {
+			labels[spec["name"].(string)] = l["cnpg-cluster/people"]
+		}
+	}
+
+	assert.Equal(t, []any{"keycloak_primary_owner", "haven_primary_owner"}, got["sso_admin"]["inRoles"])
+	assert.Equal(t, map[string]any{"sso_admin": "admin", "sso_observer": "observer", "sso_read": "read"}, labels)
+
+	_, err = renderDocs(t, map[string]any{
+		"clusterName": "primary-pg", "profile": "devel", "namespace": "ns",
+		"peopleProject": "sso", "peopleOwners": []any{"pg_write_all_data"},
+	})
+	assert.Error(t, err, "a pg_* owner is refused")
+}

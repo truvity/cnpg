@@ -57,8 +57,15 @@ rule reaches them, and a role must be LOGIN for PostgreSQL to admit the
 connection. admin is the database owner's, never superuser. */}}
 {{- with .Values.peopleProject }}
 {{- $project := . }}
+{{- /* admin is a member of every owner in peopleOwners (the owners of the
+databases a platform database chart creates in this cluster, one per
+component and lane), or of the initdb owner when the list is empty. */}}
+{{- $owners := $.Values.peopleOwners | default (list $.Values.bootstrap.initdb.owner) }}
+{{- range $owners }}
+{{- if hasPrefix "pg_" . }}{{ fail (printf "peopleOwners %q: pg_* roles are PostgreSQL's; the people admin role is a member of database owners only" .) }}{{ end }}
+{{- end }}
 {{- range (list
-  (dict "level" "admin" "in" (list $.Values.bootstrap.initdb.owner))
+  (dict "level" "admin" "in" $owners)
   (dict "level" "observer" "in" (list))
   (dict "level" "read" "in" (list "pg_read_all_data"))) }}
 ---
@@ -67,6 +74,11 @@ kind: DatabaseRole
 metadata:
   name: {{ $.Values.clusterName }}-{{ $project | replace "_" "-" }}-{{ .level }}
   namespace: {{ $.Values.namespace }}
+  {{- /* Marks a people role, which a platform's DatabaseRole admission
+  policy may exempt from its pg_* membership rule (read is
+  pg_read_all_data's, and its reach is this cluster alone). */}}
+  labels:
+    cnpg-cluster/people: {{ .level }}
 spec:
   cluster:
     name: {{ $.Values.clusterName }}

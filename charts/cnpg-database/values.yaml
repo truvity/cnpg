@@ -21,6 +21,58 @@ owner: "app"
 #   schemas: [app]
 databases: []
 
+# The reclaim policy of every Database and DatabaseRole this release
+# renders that sets none of its own: delete drops the database or role when
+# the object goes (a preview lane, an ephemeral installation), retain keeps
+# it (a primary lane: dropping it is a deliberate step). Empty = the
+# operator's default (retain).
+reclaimPolicy: ""
+# A platform database release: one component in one lane. Set component and
+# lane and the chart derives every name, and refuses (never cuts) one over
+# PostgreSQL's 63 characters: the database <component>_<lane> (owner
+# <component>_<lane>_owner) and the two roles <component>_<lane>_owner (the
+# migration's, the one role that may change the schema) and
+# <component>_<lane>_app (the application's), "-" as "_". Their credentials
+# are <clusterName>-role-<component>-<lane>-owner|app (a client
+# certificate, or a basic-auth Secret with auth: password). databaseName and
+# owner must stay unset; roles[] adds further roles. Empty component = off.
+slot:
+  component: ""
+  lane: ""
+  # certificate (a client certificate per role) | password (a generated
+  # basic-auth Secret per role, for a client that cannot present one).
+  auth: certificate
+  # CONNECTION LIMIT of the database and of the app role; -1 = none.
+  connectionLimit: -1
+  appConnectionLimit: -1
+# The database-level grants of the slot's database: a Job (Helm
+# post-install/post-upgrade hook; Argo CD PostSync) that runs `cnpgctl
+# grants` as the slot's owner: CONNECT and TEMPORARY revoked from PUBLIC,
+# CONNECT granted to every login role of this release and to extraConnect.
+# Needs slot mode. Schema-level grants stay the application's migration's.
+grants:
+  enabled: false
+  # Roles outside this release that may connect too (the cluster's people
+  # roles, an analytics role). pg_* is refused.
+  extraConnect: []
+  # The read-write Service; empty = <clusterName>-rw.<namespace>.svc.cluster.local.
+  host: ""
+  port: 5432
+  # The Secret holding the CA the server certificate is verified against
+  # (sslmode verify-full); empty = <clusterName>-server-ca.
+  serverCASecret: ""
+  serverCAKey: ca.crt
+  # How long the Job waits for the database and its roles.
+  timeout: 10m
+  activeDeadlineSeconds: 900
+  # The cnpgctl image; the tag defaults to the chart's appVersion.
+  image:
+    repository: ghcr.io/truvity/cnpg/cnpgctl
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  # Empty = 10m/32Mi requested, 64Mi limit.
+  resources: {}
 # Unprivileged roles. superuser, replication, bypassrls, createrole and
 # createdb are refused at render time.
 # - name: svc_a

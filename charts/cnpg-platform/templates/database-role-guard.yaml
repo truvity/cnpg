@@ -1,6 +1,7 @@
 {{- /* Refuses the attributes that make a DatabaseRole a platform decision.
 A product declares roles in its own namespace; superuser, replication,
-bypassrls and createrole are not its to grant itself. */}}
+bypassrls, createrole and createdb are not its to grant itself, nor
+(forbidPredefinedRoles) membership in a pg_* predefined role. */}}
 {{- $g := .Values.admission.databaseRoleGuard }}
 {{- if $g.enabled }}
 {{- if not $g.namespaceSelector }}
@@ -33,6 +34,11 @@ spec:
       message: {{ printf "a DatabaseRole may not set %s: that attribute is the platform's to grant" $attr | quote }}
       reason: Forbidden
     {{- end }}
+    {{- if $g.forbidPredefinedRoles }}
+    - expression: "!has(object.spec.inRoles) || object.spec.inRoles.all(r, !r.startsWith('pg_'))"
+      message: "a DatabaseRole may not be a member of a pg_* predefined role: pg_read_all_data and pg_write_all_data reach every database of the cluster"
+      reason: Forbidden
+    {{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -50,4 +56,10 @@ spec:
   matchResources:
     namespaceSelector:
       {{- toYaml $g.namespaceSelector | nindent 6 }}
+    {{- with $g.exemptLabel }}
+    objectSelector:
+      matchExpressions:
+        - key: {{ . }}
+          operator: DoesNotExist
+    {{- end }}
 {{- end }}

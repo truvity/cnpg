@@ -635,5 +635,10 @@ people: []
 # OU={project}_{level}. The client CA must carry the environment's db-client
 # issuing root (trust.bundle.extraCertificates). Empty = off.
 peopleProject: ""
+# The roles the people admin role ({project}_admin) is a member of: the
+# owners of the databases in this cluster (one per component and lane, made
+# by a platform database chart). Empty = [bootstrap.initdb.owner], a cluster
+# with one database. pg_* is refused.
+peopleOwners: []
 #  - email: ada@example.com
 #    role: readonly

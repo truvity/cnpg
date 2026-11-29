@@ -6,6 +6,7 @@
 //	cnpgctl guard stuck-reload --namespace <ns> --cluster <name> [--stuck-for 5m] [--dry-run]
 //	cnpgctl drill --namespace <ns> --cluster <name>    a restore drill (creates and deletes a Cluster)
 //	cnpgctl drill-metrics --namespace <ns> --source <ns>/<cluster>   exports drill results
+//	cnpgctl grants --database <db> --connect <role> [--connect <role>]   a database's own CONNECT grants
 //
 // See docs/cnpgctl.md and docs/restore-drill.md.
 package main
@@ -61,6 +62,8 @@ Usage:
   cnpgctl drill [flags]           a restore drill: recover the archive into a
                                   throwaway Cluster, check it, delete it (WRITES)
   cnpgctl drill-metrics [flags]   serve the recorded drill results as metrics
+  cnpgctl grants [flags]          revoke CONNECT and TEMPORARY on a database from PUBLIC
+                                  and grant CONNECT to its own roles (WRITES)
   cnpgctl version
 
 Run "cnpgctl <command> -h" (or "cnpgctl guard stuck-reload -h") for the flags.
@@ -87,6 +90,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) e
 		return runDrill(ctx, args[1:], stdout, stderr, d.drill)
 	case "drill-metrics":
 		return runDrillMetrics(ctx, args[1:], stderr, d.drill.Kube)
+	case "grants":
+		return runGrants(ctx, args[1:], stdout, stderr)
 	case "version", "--version":
 		_, _ = fmt.Fprintln(stdout, Version)
 		return nil
