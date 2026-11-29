@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## v2.42.1
+
+- Dependency updates.
+
 ## v2.43.0
 
 - **Fix (chart `cnpg-database`): a role key asked for as DER is PKCS#8.** cert-manager encodes keys as PKCS#1 (SEC1 for ECDSA) by default and the DER output keeps that, but pgjdbc reads only PKCS#8 DER (`Could not read SSL key file ... overrun`). With `DER` in `additionalOutputFormats` the Certificate now sets `privateKey.encoding: PKCS8`; `clientCertificate.encoding` (`PKCS1` | `PKCS8`, per role or chart-wide) sets it explicitly. Without DER and without an encoding nothing changes. An existing Certificate is not re-issued for the encoding alone: renew it once (or delete its Secret).
