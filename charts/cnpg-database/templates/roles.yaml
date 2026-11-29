@@ -13,7 +13,7 @@ generatedPassword.labels when set, else the role's labels.
 databaseRole: false renders the Password and ExternalSecret only, for a
 consumer whose own Cluster declares the managed role (the guard makes it
 require generatedPassword). */}}
-{{- range .Values.roles }}
+{{- range (include "cnpg-database.effective" . | fromJson).roles }}
 {{- $role := . }}
 {{- $slug := .name | replace "_" "-" }}
 {{- $cc := .clientCertificate | default dict }}

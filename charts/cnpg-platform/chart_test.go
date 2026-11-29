@@ -303,3 +303,38 @@ func TestStatesAPersonMustEnd(t *testing.T) {
 	got = rulesOf("alerts.runbookUrl=")
 	assert.NotContains(t, got["CnpgInstanceFenced"]["annotations"], "runbook_url")
 }
+
+// TestGuardPredefinedRolesAndExemption: forbidPredefinedRoles adds the pg_*
+// membership rule, and exemptLabel keeps labelled roles out of the binding.
+func TestGuardPredefinedRolesAndExemption(t *testing.T) {
+	docs := render(t, "admission.databaseRoleGuard.enabled=true",
+		"admission.databaseRoleGuard.namespaceSelector.matchLabels.a=b",
+		"admission.databaseRoleGuard.forbidPredefinedRoles=true",
+		"admission.databaseRoleGuard.exemptLabel=cnpg-cluster/people")
+
+	var policy, binding string
+	for _, d := range docs {
+		raw, err := yaml.Marshal(d)
+		require.NoError(t, err)
+		switch d["kind"] {
+		case "ValidatingAdmissionPolicy":
+			policy = string(raw)
+		case "ValidatingAdmissionPolicyBinding":
+			binding = string(raw)
+		}
+	}
+
+	assert.Contains(t, policy, "inRoles.all(")
+	assert.Contains(t, policy, "createdb", "createdb is refused by default")
+	assert.Contains(t, binding, "cnpg-cluster/people")
+	assert.Contains(t, binding, "DoesNotExist")
+
+	docs = render(t, "admission.databaseRoleGuard.enabled=true",
+		"admission.databaseRoleGuard.namespaceSelector.matchLabels.a=b")
+	for _, d := range docs {
+		raw, err := yaml.Marshal(d)
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), "inRoles.all(", "off by default")
+		assert.NotContains(t, string(raw), "objectSelector")
+	}
+}

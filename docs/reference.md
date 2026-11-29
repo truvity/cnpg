@@ -56,7 +56,9 @@ chart renders nothing with its default values.
 | `alerts.walDisk.enabled` / `.pvcRegex` / `.minFreeFraction` / `.for` | bool / string / number / duration | `true` / `.*-wal` / `0.15` / `10m` | `CnpgWalVolumeFillingUp`, from kubelet volume stats; needs the cluster to have a WAL volume (`prod`). |
 | `admission.databaseRoleGuard.enabled` | bool | `false` | Render the `ValidatingAdmissionPolicy` and its binding. |
 | `admission.databaseRoleGuard.namespaceSelector` | LabelSelector | `{}` | Required when enabled, with `matchLabels` or `matchExpressions`. |
-| `admission.databaseRoleGuard.forbid` | []string | all four | Subset of `superuser`, `replication`, `bypassrls`, `createrole`. |
+| `admission.databaseRoleGuard.forbid` | []string | all five | Subset of `superuser`, `replication`, `bypassrls`, `createrole`, `createdb`. |
+| `admission.databaseRoleGuard.forbidPredefinedRoles` | bool | `false` | Also refuse a `DatabaseRole` whose `inRoles` names a `pg_*` predefined role (`pg_read_all_data` and `pg_write_all_data` reach every database of a cluster). Turn it on, Deny last, once no live role holds one. |
+| `admission.databaseRoleGuard.exemptLabel` | string | `""` | A label whose presence exempts a `DatabaseRole` from the policy (the binding's `objectSelector`: `DoesNotExist`). `cnpg-cluster` labels its people roles `cnpg-cluster/people`. Empty = no exemption. |
 | `admission.databaseRoleGuard.validationActions` | []string | `[Deny]` | `Deny`, `Warn`, `Audit`. |
 | `admission.databaseRoleGuard.failurePolicy` | string | `Fail` | `Fail` or `Ignore`. |
 | `admission.databaseRoleGuard.name` | string | `cnpg-database-role-guard` | Policy and binding name. |
@@ -348,6 +350,7 @@ Per-database client trust; the platform installs the chart once per cluster. Eve
 | `trust.bundle.extraCertificates` | []string (PEM) | `[]` | Extra roots in the bundle, e.g. a people root. |
 | `replication.enabled` | bool | `false` | Renders a `Certificate` (CN `streaming_replica`, `client auth`) from the ClusterIssuer and sets `certificates.clientCASecret: <clusterName>-client-ca` and `replicationTLSSecret` (the Secret name below) on the Cluster. |
 | `replication.secretName` | string | `""` | Secret the replication `Certificate` writes. Empty = `<clusterName>-replication-tls`, which never collides with the operator's own `<clusterName>-replication`, `-ca` or `-server`. See `docs/adoption.md`. |
+| `peopleOwners` | []string | `[]` | The roles the people admin role (`{peopleProject}_admin`) is a member of: the owners of the cluster's databases. Empty = `[bootstrap.initdb.owner]`. `pg_*` is refused. The three people roles carry the label `cnpg-cluster/people: <level>`. |
 | `people[].email` / `.role` | string | `[]` | A row of the `people` pg_ident map and the database role the person may connect as. Roles starting `pg_` are refused. Non-empty `people` adds `hostssl all <roles> all cert map=people` before the catch-all. |
 
 A `map=` in any `pg_hba` line that names no rows (`map=people` with empty `people`, or any other map name) fails the render.
@@ -458,6 +461,29 @@ the render instead of leaving a `Database` that never reconciles.
 | `owner` | string | `app` | Owner of the primary database and default owner of `databases[]`. Shape `^[a-z][a-z0-9_-]{0,62}$`; `pg_*` is refused. |
 | `expect.clusterName` / `expect.databaseName` / `expect.owner` | string | unset | Exact-match assertions for a product that derives these names from its own install name; a mismatch fails the render. |
 | `allowedConsumers` | []string | `[]` | Retired: no-op, kept for values compatibility. |
+| `reclaimPolicy` | string | `""` | The reclaim policy of every `Database` and `DatabaseRole` that sets none of its own: `delete` drops the database or role with the object (a preview lane, an ephemeral installation), `retain` keeps it. Empty = the operator's default (`retain`). |
+
+### A platform database release (`slot`)
+
+One component in one lane, installed as a release of its own. Set `slot.component` and `slot.lane` and every name is derived; one over PostgreSQL's 63 characters is refused, never cut. `databaseName` must stay unset, and `roles[]` adds further roles.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `slot.component` / `slot.lane` | string | `""` | Lower-case letters, digits and `-`, starting with a letter. Derive the database `<component>_<lane>` (owner `<component>_<lane>_owner`), the `Database` object `<clusterName>-<component>-<lane>`, and the roles `<component>_<lane>_owner` (the migration's) and `<component>_<lane>_app` (the application's), `-` as `_`. Empty component = off. |
+| `slot.auth` | string | `certificate` | `certificate`: a client certificate per role, Secret `<clusterName>-role-<component>-<lane>-owner` and `-app`. `password`: a generated basic-auth Secret per role under the same names. |
+| `slot.connectionLimit` / `slot.appConnectionLimit` | int | `-1` | `CONNECTION LIMIT` of the database and of the app role. |
+
+### `grants` (needs `slot`)
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `grants.enabled` | bool | `false` | A Job (Helm `post-install,post-upgrade` hook; Argo CD `PostSync`) runs `cnpgctl grants` as the slot's owner: `CONNECT` and `TEMPORARY` revoked from `PUBLIC`, `CONNECT` granted to this release's login roles and `extraConnect`. It waits for the database and its roles. Schema-level grants stay the application's migration's. |
+| `grants.extraConnect` | []string | `[]` | Roles outside this release that may connect (the cluster's people roles, an analytics role). `pg_*` is refused. |
+| `grants.host` / `grants.port` | string / int | `<clusterName>-rw.<namespace>.svc.cluster.local` / `5432` | Where the Job connects, with `sslmode=verify-full`. |
+| `grants.serverCASecret` / `grants.serverCAKey` | string | `<clusterName>-server-ca` / `ca.crt` | The CA the server certificate is verified against. |
+| `grants.timeout` / `grants.activeDeadlineSeconds` | string / int | `10m` / `900` | How long it waits for the database and roles; when the Job is failed. |
+| `grants.image` | object | `ghcr.io/truvity/cnpg/cnpgctl`, tag = appVersion | The cnpgctl image. |
+| `grants.resources` | object | 10m/32Mi, limit 64Mi | |
 
 ### `databases[]`
 

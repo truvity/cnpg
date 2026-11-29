@@ -295,6 +295,8 @@ kind: DatabaseRole
 metadata:
   name: shop-pg-shop-admin
   namespace: shop
+  labels:
+    cnpg-cluster/people: admin
 spec:
   cluster:
     name: shop-pg
@@ -312,6 +314,8 @@ kind: DatabaseRole
 metadata:
   name: shop-pg-shop-observer
   namespace: shop
+  labels:
+    cnpg-cluster/people: observer
 spec:
   cluster:
     name: shop-pg
@@ -327,6 +331,8 @@ kind: DatabaseRole
 metadata:
   name: shop-pg-shop-read
   namespace: shop
+  labels:
+    cnpg-cluster/people: read
 spec:
   cluster:
     name: shop-pg

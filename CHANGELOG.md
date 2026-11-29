@@ -4,6 +4,12 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## Unreleased
+
+- **Feature (chart `cnpg-database`, `cnpgctl`): a platform database release.** `slot.component` and `slot.lane` derive every name of one component in one lane: the database `<component>_<lane>`, its roles `<component>_<lane>_owner` and `<component>_<lane>_app`, and their credentials `<clusterName>-role-<component>-<lane>-owner|app` (a client certificate, or with `slot.auth: password` a generated basic-auth Secret). A name over 63 characters is refused, never cut. `reclaimPolicy` sets the reclaim policy of every `Database` and `DatabaseRole` that sets none (`delete` for a preview lane or an ephemeral installation). `grants.enabled` adds a hook Job running the new `cnpgctl grants` as the owner: `CONNECT` and `TEMPORARY` revoked from `PUBLIC`, `CONNECT` granted to the release's own roles and `grants.extraConnect`, because in a cluster several databases share every login role could otherwise open every database. **No default change:** without `slot`, `reclaimPolicy` and `grants`, every render is byte for byte what it was.
+- **Feature (chart `cnpg-cluster`, and `cnpg-projects` by generation): `peopleOwners`,** the owners the people admin role is a member of, for a cluster several databases share; empty keeps `[bootstrap.initdb.owner]`. The three people `DatabaseRole`s gain the label `cnpg-cluster/people: <level>`. **Render change:** that label is new on every people role.
+- **Feature (chart `cnpg-platform`): the DatabaseRole guard** refuses `createdb` too (in the default `forbid` list), and gains `forbidPredefinedRoles` (refuse `inRoles` naming a `pg_*` role; default `false`) and `exemptLabel` (an `objectSelector` that exempts labelled roles, such as the people roles). **Render change:** the default policy gains the `createdb` rule.
+
 ## v2.41.1
 
 - Dependency updates.

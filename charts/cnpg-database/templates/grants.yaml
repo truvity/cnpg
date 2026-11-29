@@ -1,0 +1,122 @@
+{{- /* The database-level grants of the slot's database (grants.enabled):
+a Job, run as the database's owner after every install and upgrade (a Helm
+post-install/post-upgrade hook; Argo CD runs it as PostSync), that revokes
+CONNECT and TEMPORARY from PUBLIC and grants CONNECT to the database's own
+roles (cnpgctl grants). PostgreSQL gives both to PUBLIC on every new
+database, so in a cluster several databases share, every login role could
+otherwise open this one. The statements are idempotent, and the Job waits
+until the database and every role exist. Schema-level grants (tables,
+sequences, default privileges) are the application's migration's, not this
+chart's. Needs slot mode: the owner's credential is the slot's. */}}
+{{- $g := .Values.grants | default dict }}
+{{- if $g.enabled }}
+{{- $slot := include "cnpg-database.slot" . | fromJson }}
+{{- if not $slot.on }}
+{{- fail "grants.enabled needs slot mode (slot.component and slot.lane): the Job runs with the slot owner's credential" }}
+{{- end }}
+{{- $eff := include "cnpg-database.effective" . | fromJson }}
+{{- $ns := include "cnpg-database.namespace" . }}
+{{- $connect := list }}
+{{- range $eff.roles }}{{ if or (not (hasKey . "login")) .login }}{{ $connect = append $connect .name }}{{ end }}{{ end }}
+{{- range $g.extraConnect | default list }}
+{{- if hasPrefix "pg_" . }}{{ fail (printf "grants.extraConnect %q: pg_* roles are PostgreSQL's" .) }}{{ end }}
+{{- $connect = append $connect . }}
+{{- end }}
+{{- $ownerSecret := printf "%s-role-%s" .Values.clusterName ($slot.owner | replace "_" "-") }}
+{{- $img := $g.image | default dict }}
+{{- $ref := printf "%s:%s" ($img.repository | default "ghcr.io/truvity/cnpg/cnpgctl") ($img.tag | default .Chart.AppVersion) }}
+{{- with $img.digest }}{{ $ref = printf "%s@%s" $ref . }}{{ end }}
+{{- $name := printf "%s-grants" $slot.stem }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: cnpg-database-grants
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: {{ $g.activeDeadlineSeconds | default 900 | int }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cnpg-database-grants
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: grants
+          image: {{ $ref }}
+          imagePullPolicy: {{ $img.pullPolicy | default "IfNotPresent" }}
+          args:
+            - grants
+            - --database={{ $eff.databaseName }}
+            {{- range $connect }}
+            - --connect={{ . }}
+            {{- end }}
+            - --timeout={{ $g.timeout | default "10m" }}
+          env:
+            - name: PGHOST
+              value: {{ $g.host | default (printf "%s-rw.%s.svc.cluster.local" .Values.clusterName $ns) | quote }}
+            - name: PGPORT
+              value: {{ $g.port | default 5432 | toString | quote }}
+            - name: PGDATABASE
+              value: {{ $eff.databaseName | quote }}
+            - name: PGUSER
+              value: {{ $slot.owner | quote }}
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/cnpg-database/server-ca/{{ $g.serverCAKey | default "ca.crt" }}
+            {{- if eq $slot.auth "certificate" }}
+            - name: PGSSLCERT
+              value: /etc/cnpg-database/owner/tls.crt
+            - name: PGSSLKEY
+              value: /etc/cnpg-database/owner/tls.key
+            {{- else }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $ownerSecret }}
+                  key: password
+            {{- end }}
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- $g.resources | default (dict "requests" (dict "cpu" "10m" "memory" "32Mi") "limits" (dict "memory" "64Mi")) | toYaml | nindent 12 }}
+          volumeMounts:
+            - name: server-ca
+              mountPath: /etc/cnpg-database/server-ca
+              readOnly: true
+            {{- if eq $slot.auth "certificate" }}
+            - name: owner
+              mountPath: /etc/cnpg-database/owner
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: server-ca
+          secret:
+            secretName: {{ $g.serverCASecret | default (printf "%s-server-ca" .Values.clusterName) }}
+        {{- if eq $slot.auth "certificate" }}
+        - name: owner
+          secret:
+            secretName: {{ $ownerSecret }}
+            defaultMode: 0400
+        {{- end }}
+{{- end }}

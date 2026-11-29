@@ -349,6 +349,109 @@
         "type": "string"
       },
       "description": "RETIRED: no-op, kept for values compatibility."
+    },
+    "reclaimPolicy": {
+      "type": "string",
+      "enum": [
+        "",
+        "retain",
+        "delete"
+      ],
+      "description": "The reclaim policy of every Database and DatabaseRole that sets none of its own; empty = the operator's default (retain)."
+    },
+    "slot": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A platform database release: one component in one lane; the chart derives every name.",
+      "properties": {
+        "component": {
+          "type": "string",
+          "pattern": "^$|^[a-z]([a-z0-9-]*[a-z0-9])?$"
+        },
+        "lane": {
+          "type": "string",
+          "pattern": "^$|^[a-z]([a-z0-9-]*[a-z0-9])?$"
+        },
+        "auth": {
+          "type": "string",
+          "enum": [
+            "certificate",
+            "password"
+          ]
+        },
+        "connectionLimit": {
+          "type": "integer",
+          "minimum": -1
+        },
+        "appConnectionLimit": {
+          "type": "integer",
+          "minimum": -1
+        }
+      }
+    },
+    "grants": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The database-level grants Job of the slot's database.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "extraConnect": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          }
+        },
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "serverCASecret": {
+          "type": "string"
+        },
+        "serverCAKey": {
+          "type": "string"
+        },
+        "timeout": {
+          "type": "string"
+        },
+        "activeDeadlineSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "digest": {
+              "type": "string"
+            },
+            "pullPolicy": {
+              "type": "string",
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ]
+            }
+          }
+        },
+        "resources": {
+          "type": "object"
+        }
+      }
     }
   }
 }

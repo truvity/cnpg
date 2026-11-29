@@ -496,6 +496,8 @@ kind: DatabaseRole
 metadata:
   name: alpha-pg-alpha-admin
   namespace: alpha
+  labels:
+    cnpg-cluster/people: admin
 spec:
   cluster:
     name: alpha-pg
@@ -513,6 +515,8 @@ kind: DatabaseRole
 metadata:
   name: alpha-pg-alpha-observer
   namespace: alpha
+  labels:
+    cnpg-cluster/people: observer
 spec:
   cluster:
     name: alpha-pg
@@ -528,6 +532,8 @@ kind: DatabaseRole
 metadata:
   name: alpha-pg-alpha-read
   namespace: alpha
+  labels:
+    cnpg-cluster/people: read
 spec:
   cluster:
     name: alpha-pg

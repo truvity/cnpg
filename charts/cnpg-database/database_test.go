@@ -270,3 +270,173 @@ func TestRole_DatabaseRoleFalseGuard(t *testing.T) {
 		})
 	}
 }
+
+func renderSlot(t *testing.T, values map[string]any) ([]map[string]any, error) {
+	t.Helper()
+
+	raw, err := yaml.Marshal(values)
+	require.NoError(t, err)
+
+	file := filepath.Join(t.TempDir(), "values.yaml")
+	require.NoError(t, os.WriteFile(file, raw, 0o600))
+
+	out, err := exec.CommandContext(t.Context(), "helm", "template", "db", ".", "--namespace", "ns", "-f", file).CombinedOutput()
+	if err != nil {
+		return nil, &renderError{out: string(out)}
+	}
+
+	var objs []map[string]any
+	for _, doc := range strings.Split(string(out), "\n---") {
+		var obj map[string]any
+		if err := yaml.Unmarshal([]byte(doc), &obj); err == nil && obj != nil {
+			objs = append(objs, obj)
+		}
+	}
+
+	return objs, nil
+}
+
+func byKind(objs []map[string]any, kind string) []map[string]any {
+	var out []map[string]any
+	for _, o := range objs {
+		if o["kind"] == kind {
+			out = append(out, o)
+		}
+	}
+
+	return out
+}
+
+// TestSlot_DerivesEveryName: a platform database release names the database,
+// both roles and their credentials from the component and the lane alone.
+func TestSlot_DerivesEveryName(t *testing.T) {
+	objs, err := renderSlot(t, map[string]any{
+		"clusterName":   "primary-pg",
+		"slot":          map[string]any{"component": "keycloak", "lane": "primary"},
+		"reclaimPolicy": "retain",
+	})
+	require.NoError(t, err)
+
+	dbs := byKind(objs, "Database")
+	require.Len(t, dbs, 1)
+	assert.Equal(t, "primary-pg-keycloak-primary", field(dbs[0], "metadata", "name"))
+	assert.Equal(t, "keycloak_primary", field(dbs[0], "spec", "name"))
+	assert.Equal(t, "keycloak_primary_owner", field(dbs[0], "spec", "owner"))
+	assert.Equal(t, "retain", field(dbs[0], "spec", "databaseReclaimPolicy"))
+
+	roles := byKind(objs, "DatabaseRole")
+	require.Len(t, roles, 2)
+	names := []any{field(roles[0], "spec", "name"), field(roles[1], "spec", "name")}
+	assert.ElementsMatch(t, []any{"keycloak_primary_owner", "keycloak_primary_app"}, names)
+	for _, r := range roles {
+		assert.Equal(t, "retain", field(r, "spec", "databaseRoleReclaimPolicy"))
+		assert.Nil(t, field(r, "spec", "inRoles"), "no role is a member of anything, pg_* least of all")
+	}
+
+	certs := byKind(objs, "Certificate")
+	require.Len(t, certs, 2, "certificate auth by default")
+	secrets := []any{field(certs[0], "spec", "secretName"), field(certs[1], "spec", "secretName")}
+	assert.ElementsMatch(t, []any{"primary-pg-role-keycloak-primary-owner", "primary-pg-role-keycloak-primary-app"}, secrets)
+}
+
+// TestSlot_EphemeralDelete: an ephemeral lane's names take "-" as "_", and
+// reclaimPolicy delete reaches the Database and both roles.
+func TestSlot_EphemeralDelete(t *testing.T) {
+	objs, err := renderSlot(t, map[string]any{
+		"clusterName":   "test-pg",
+		"slot":          map[string]any{"component": "url-shortener", "lane": "ci-4711", "auth": "password"},
+		"reclaimPolicy": "delete",
+	})
+	require.NoError(t, err)
+
+	dbs := byKind(objs, "Database")
+	require.Len(t, dbs, 1)
+	assert.Equal(t, "url_shortener_ci_4711", field(dbs[0], "spec", "name"))
+	assert.Equal(t, "delete", field(dbs[0], "spec", "databaseReclaimPolicy"))
+	for _, r := range byKind(objs, "DatabaseRole") {
+		assert.Equal(t, "delete", field(r, "spec", "databaseRoleReclaimPolicy"))
+	}
+	assert.Len(t, byKind(objs, "ExternalSecret"), 2, "password auth generates one basic-auth Secret per role")
+	assert.Empty(t, byKind(objs, "Certificate"))
+}
+
+// TestSlot_Refusals: a name over 63 characters is refused, never cut, and
+// the slot excludes a hand-set database name.
+func TestSlot_Refusals(t *testing.T) {
+	for name, values := range map[string]map[string]any{
+		"too long": {"clusterName": "test-pg", "slot": map[string]any{"component": "a-very-long-component-name-for-testing-xy", "lane": "ci-1234567890123"}},
+		"no lane":  {"clusterName": "test-pg", "slot": map[string]any{"component": "keycloak"}},
+		"upper":    {"clusterName": "test-pg", "slot": map[string]any{"component": "keycloak", "lane": "Primary"}},
+		"both":     {"clusterName": "test-pg", "slot": map[string]any{"component": "keycloak", "lane": "primary"}, "databaseName": "x"},
+		"auth":     {"clusterName": "test-pg", "slot": map[string]any{"component": "keycloak", "lane": "primary", "auth": "none"}},
+		"grants":   {"clusterName": "test-pg", "databaseName": "x", "grants": map[string]any{"enabled": true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := renderSlot(t, values)
+			assert.Error(t, err)
+		})
+	}
+}
+
+// TestGrants_Job: the grants Job runs as the slot's owner, verifies the
+// server, and lets connect only the release's login roles plus extraConnect.
+func TestGrants_Job(t *testing.T) {
+	for _, auth := range []string{"certificate", "password"} {
+		t.Run(auth, func(t *testing.T) {
+			objs, err := renderSlot(t, map[string]any{
+				"clusterName": "primary-pg",
+				"slot":        map[string]any{"component": "haven", "lane": "primary", "auth": auth},
+				"grants":      map[string]any{"enabled": true, "extraConnect": []any{"sso_admin"}},
+			})
+			require.NoError(t, err)
+
+			jobs := byKind(objs, "Job")
+			require.Len(t, jobs, 1)
+			raw, err := yaml.Marshal(jobs[0])
+			require.NoError(t, err)
+			job := string(raw)
+
+			assert.Contains(t, job, "post-install,post-upgrade")
+			assert.Contains(t, job, "--database=haven_primary")
+			assert.Contains(t, job, "--connect=haven_primary_owner")
+			assert.Contains(t, job, "--connect=haven_primary_app")
+			assert.Contains(t, job, "--connect=sso_admin")
+			assert.Contains(t, job, "value: haven_primary_owner", "it runs as the owner")
+			assert.Contains(t, job, "value: verify-full")
+			assert.Contains(t, job, "primary-pg-rw.ns.svc.cluster.local")
+			assert.Contains(t, job, "primary-pg-server-ca")
+			assert.Contains(t, job, "automountServiceAccountToken: false")
+			if auth == "password" {
+				assert.Contains(t, job, "PGPASSWORD")
+			} else {
+				assert.Contains(t, job, "PGSSLCERT")
+				assert.NotContains(t, job, "PGPASSWORD")
+			}
+		})
+	}
+}
+
+// TestReclaimPolicy_Default: reclaimPolicy fills the roles that set none and
+// leaves a role's own value alone; unset, nothing changes.
+func TestReclaimPolicy_Default(t *testing.T) {
+	objs, err := renderSlot(t, map[string]any{
+		"clusterName":   "pg",
+		"databaseName":  "app",
+		"reclaimPolicy": "delete",
+		"roles": []any{
+			map[string]any{"name": "a"},
+			map[string]any{"name": "b", "databaseRoleReclaimPolicy": "retain"},
+		},
+	})
+	require.NoError(t, err)
+
+	got := map[any]any{}
+	for _, r := range byKind(objs, "DatabaseRole") {
+		got[field(r, "spec", "name")] = field(r, "spec", "databaseRoleReclaimPolicy")
+	}
+	assert.Equal(t, map[any]any{"a": "delete", "b": "retain"}, got)
+
+	objs, err = renderSlot(t, map[string]any{"clusterName": "pg", "databaseName": "app"})
+	require.NoError(t, err)
+	assert.Nil(t, field(byKind(objs, "Database")[0], "spec", "databaseReclaimPolicy"), "unset reclaimPolicy renders nothing")
+}

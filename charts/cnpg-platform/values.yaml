@@ -187,7 +187,8 @@ alerts:
     for: 10m
 
 # A ValidatingAdmissionPolicy that refuses a DatabaseRole with superuser,
-# replication, bypassrls or createrole. A database role a product declares
+# replication, bypassrls, createrole or createdb, and optionally one that is
+# a member of a pg_* predefined role. A database role a product declares
 # is product-owned; these four attributes are the platform's.
 admission:
   databaseRoleGuard:
@@ -201,5 +202,14 @@ admission:
     validationActions: [Deny]
     # Fail | Ignore
     failurePolicy: Fail
-    # Attributes refused. Subset of the four.
-    forbid: [superuser, replication, bypassrls, createrole]
+    # Attributes refused. Subset of the five.
+    forbid: [superuser, replication, bypassrls, createrole, createdb]
+    # Refuse membership in a pg_* predefined role (inRoles). In a cluster
+    # several databases share, pg_read_all_data and pg_write_all_data reach
+    # every database of it. Off by default: turn it on (Deny last) once no
+    # live role holds one.
+    forbidPredefinedRoles: false
+    # A label whose presence exempts a DatabaseRole from the policy (the
+    # cnpg-cluster chart's people roles carry cnpg-cluster/people). Empty =
+    # no exemption.
+    exemptLabel: ""

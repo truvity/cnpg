@@ -213,6 +213,23 @@ In Go: `stuckreload.Decide` (pure) and `stuckreload.Run` with a
 `stuckreload.Source` and a `stuckreload.Executor` (`stuckreload.Kube`
 implements both).
 
+## grants
+
+`cnpgctl grants --database <db> --connect <role> [--connect <role> ...]` applies the database-level grants of one database in a cluster several databases share. It revokes `CONNECT` and `TEMPORARY` from `PUBLIC` and grants `CONNECT` to the named roles. PostgreSQL gives both to `PUBLIC` on every new database, so otherwise every login role could open it. The statements are idempotent and run as the database's owner, which holds those privileges with grant option, so no superuser is needed.
+
+The connection is libpq's environment: `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE`, `PGSSLROOTCERT`, `PGSSLCERT` and `PGSSLKEY`. It retries the connection, and then waits until every named role exists (the operator reconciles `DatabaseRole` objects on its own schedule), within `--timeout` (default `10m`, checked every `--interval`, default `5s`).
+
+Schema-level grants (tables, sequences, default privileges) are not its job: they belong to the application's migration. The `cnpg-database` chart runs it as a hook Job with `grants.enabled`.
+
+| Flag | Default | |
+|---|---|---|
+| `--database` | required | the database |
+| `--connect` | required, repeatable | a role that may connect |
+| `--timeout` | `10m` | how long to wait for the database and its roles |
+| `--interval` | `5s` | the pause between two attempts |
+
+Exit codes: `0` granted; `2` a flag error, a connection that never came up, a role still missing, or a statement that failed.
+
 ## drill
 
 ```sh

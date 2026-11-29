@@ -388,6 +388,11 @@
       "pattern": "^$|^[a-z][a-z0-9]*$",
       "description": "The project name that prefixes the three person roles ({project}_admin, _observer, _read). Set: the chart renders those roles, an hba line `hostssl all {project}_admin,{project}_observer,{project}_read all cert clientname=DN map=people` before the catch-all, and one pg_ident rule mapping a client certificate with OU={project}_{level} to that role. Empty = off."
     },
+    "peopleOwners": {
+      "type": "array",
+      "description": "The roles the people admin role is a member of (the owners of the cluster's databases). Empty = [bootstrap.initdb.owner].",
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,62}$" }
+    },
     "people": {
       "type": "array",
       "description": "Humans authenticating with a client certificate whose CN is the email; rows of the people pg_ident map.",
