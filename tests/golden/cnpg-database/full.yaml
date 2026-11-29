@@ -14,6 +14,7 @@ spec:
     algorithm: ECDSA
     size: 256
     rotationPolicy: Always
+    encoding: PKCS8
   secretTemplate:
     labels:
       cnpg.io/reload: "true"

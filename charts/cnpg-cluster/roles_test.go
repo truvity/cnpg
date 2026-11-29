@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/yaml"
 )
 
 func TestRoles_PeopleRolesHaveNoCredential(t *testing.T) {
@@ -174,4 +175,43 @@ func TestRoles_PeopleOwners(t *testing.T) {
 		"peopleProject": "sso", "peopleOwners": []any{"pg_write_all_data"},
 	})
 	assert.Error(t, err, "a pg_* owner is refused")
+}
+
+// TestPlatformIngress: off by default; on, one NetworkPolicy on the
+// instances admits the operator (8000, 5432), the instances themselves and
+// cnpg-database's grants Jobs, so a product's own ingress policy on a shared
+// cluster cannot cut the platform off.
+func TestPlatformIngress(t *testing.T) {
+	base := map[string]any{"clusterName": "primary-pg", "profile": "devel", "namespace": "shared-sso-csb"}
+
+	docs, err := renderDocs(t, base)
+	require.NoError(t, err)
+	for _, np := range docs["NetworkPolicy"] {
+		assert.NotEqual(t, "primary-pg-platform-ingress", np["metadata"].(map[string]any)["name"], "off by default")
+	}
+
+	on := map[string]any{}
+	for k, v := range base {
+		on[k] = v
+	}
+	on["platformIngress"] = map[string]any{"enabled": true}
+
+	docs, err = renderDocs(t, on)
+	require.NoError(t, err)
+
+	var found map[string]any
+	for _, np := range docs["NetworkPolicy"] {
+		if np["metadata"].(map[string]any)["name"] == "primary-pg-platform-ingress" {
+			found = np
+		}
+	}
+	require.NotNil(t, found)
+
+	raw, err := yaml.Marshal(found)
+	require.NoError(t, err)
+	s := string(raw)
+	assert.Contains(t, s, "cnpg.io/cluster: primary-pg")
+	assert.Contains(t, s, "kubernetes.io/metadata.name: cnpg-system")
+	assert.Contains(t, s, "port: 8000")
+	assert.Contains(t, s, "app.kubernetes.io/name: cnpg-database-grants")
 }

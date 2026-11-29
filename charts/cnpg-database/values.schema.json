@@ -179,6 +179,10 @@
                   }
                 }
               },
+              "encoding": {
+                "type": "string",
+                "enum": ["", "PKCS1", "PKCS8"]
+              },
               "additionalOutputFormats": {
                 "type": "array",
                 "items": {
@@ -296,6 +300,10 @@
         },
         "renewBefore": {
           "type": "string"
+        },
+        "encoding": {
+          "type": "string",
+          "enum": ["", "PKCS1", "PKCS8"]
         },
         "additionalOutputFormats": {
           "type": "array",

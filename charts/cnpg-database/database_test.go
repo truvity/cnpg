@@ -489,3 +489,40 @@ func TestReclaimPolicy_Default(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, field(byKind(objs, "Database")[0], "spec", "databaseReclaimPolicy"), "unset reclaimPolicy renders nothing")
 }
+
+// TestClientCertificate_EncodingFollowsDER: asking for DER output makes the
+// role keys PKCS#8 (pgjdbc reads only PKCS#8 DER; a SEC1 key.der fails with
+// "overrun"); an explicit encoding wins; without DER nothing changes.
+func TestClientCertificate_EncodingFollowsDER(t *testing.T) {
+	encodings := func(values map[string]any) []any {
+		t.Helper()
+
+		objs, err := renderSlot(t, values)
+		require.NoError(t, err)
+
+		var out []any
+		for _, c := range byKind(objs, "Certificate") {
+			pk := c["spec"].(map[string]any)["privateKey"].(map[string]any)
+			out = append(out, pk["encoding"])
+		}
+
+		require.NotEmpty(t, out)
+
+		return out
+	}
+	slot := map[string]any{"component": "wallet", "lane": "primary"}
+
+	for _, e := range encodings(map[string]any{"clusterName": "primary-pg", "slot": slot}) {
+		assert.Nil(t, e, "without DER the encoding stays cert-manager's default")
+	}
+
+	for _, e := range encodings(map[string]any{"clusterName": "primary-pg", "slot": slot,
+		"clientCertificate": map[string]any{"additionalOutputFormats": []any{"DER"}}}) {
+		assert.Equal(t, "PKCS8", e)
+	}
+
+	for _, e := range encodings(map[string]any{"clusterName": "primary-pg", "slot": slot,
+		"clientCertificate": map[string]any{"additionalOutputFormats": []any{"DER"}, "encoding": "PKCS1"}}) {
+		assert.Equal(t, "PKCS1", e, "an explicit encoding wins")
+	}
+}

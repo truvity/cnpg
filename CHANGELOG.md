@@ -4,6 +4,11 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## v2.43.0
+
+- **Fix (chart `cnpg-database`): a role key asked for as DER is PKCS#8.** cert-manager encodes keys as PKCS#1 (SEC1 for ECDSA) by default and the DER output keeps that, but pgjdbc reads only PKCS#8 DER (`Could not read SSL key file ... overrun`). With `DER` in `additionalOutputFormats` the Certificate now sets `privateKey.encoding: PKCS8`; `clientCertificate.encoding` (`PKCS1` | `PKCS8`, per role or chart-wide) sets it explicitly. Without DER and without an encoding nothing changes. An existing Certificate is not re-issued for the encoding alone: renew it once (or delete its Secret).
+- **Feature (chart `cnpg-cluster`, and `cnpg-projects` by generation): `platformIngress`,** an opt-in NetworkPolicy on the instances that admits the operator (8000, 5432), the instances themselves and every `cnpg-database` grants Job (5432). For a shared cluster whose products render their own ingress policies on it: once any policy selects the instances, the operator's status probes and the grants Job are refused otherwise. Off by default.
+
 ## v2.42.0
 
 - **Feature (chart `cnpg-database`, `cnpgctl`): a platform database release.** `slot.component` and `slot.lane` derive every name of one component in one lane: the database `<component>_<lane>`, its roles `<component>_<lane>_owner` and `<component>_<lane>_app`, and their credentials `<clusterName>-role-<component>-<lane>-owner|app` (a client certificate, or with `slot.auth: password` a generated basic-auth Secret). A name over 63 characters is refused, never cut. `reclaimPolicy` sets the reclaim policy of every `Database` and `DatabaseRole` that sets none (`delete` for a preview lane or an ephemeral installation). `grants.enabled` adds a hook Job running the new `cnpgctl grants` as the owner: `CONNECT` and `TEMPORARY` revoked from `PUBLIC`, `CONNECT` granted to the release's own roles and `grants.extraConnect`, because in a cluster several databases share every login role could otherwise open every database. **No default change:** without `slot`, `reclaimPolicy` and `grants`, every render is byte for byte what it was.
