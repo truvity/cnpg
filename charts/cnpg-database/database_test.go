@@ -416,6 +416,55 @@ func TestGrants_Job(t *testing.T) {
 	}
 }
 
+// TestGrants_NetworkPolicy: the Job gets egress to its cluster's instances
+// and to DNS only; dnsTo narrows DNS; enabled false drops the policy.
+func TestGrants_NetworkPolicy(t *testing.T) {
+	base := map[string]any{
+		"clusterName": "primary-pg",
+		"slot":        map[string]any{"component": "haven", "lane": "primary"},
+	}
+
+	objs, err := renderSlot(t, merged(base, map[string]any{"grants": map[string]any{"enabled": true}}))
+	require.NoError(t, err)
+	nps := byKind(objs, "NetworkPolicy")
+	require.Len(t, nps, 1)
+	raw, err := yaml.Marshal(nps[0])
+	require.NoError(t, err)
+	np := string(raw)
+	assert.Contains(t, np, "cnpg.io/cluster: primary-pg")
+	assert.Contains(t, np, "app.kubernetes.io/name: cnpg-database-grants")
+	assert.Contains(t, np, "port: 5432")
+	assert.Contains(t, np, "port: 53")
+	assert.NotContains(t, np, "helm.sh/hook", "a plain resource, present before the post-install Job")
+
+	objs, err = renderSlot(t, merged(base, map[string]any{"grants": map[string]any{
+		"enabled":       true,
+		"networkPolicy": map[string]any{"dnsTo": []any{map[string]any{"ipBlock": map[string]any{"cidr": "192.0.2.0/24"}}}},
+	}}))
+	require.NoError(t, err)
+	raw, err = yaml.Marshal(byKind(objs, "NetworkPolicy")[0])
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "cidr: 192.0.2.0/24")
+
+	objs, err = renderSlot(t, merged(base, map[string]any{"grants": map[string]any{
+		"enabled": true, "networkPolicy": map[string]any{"enabled": false},
+	}}))
+	require.NoError(t, err)
+	assert.Empty(t, byKind(objs, "NetworkPolicy"))
+}
+
+func merged(a, b map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+
+	return out
+}
+
 // TestReclaimPolicy_Default: reclaimPolicy fills the roles that set none and
 // leaves a role's own value alone; unset, nothing changes.
 func TestReclaimPolicy_Default(t *testing.T) {

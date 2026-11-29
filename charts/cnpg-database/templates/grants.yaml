@@ -119,4 +119,46 @@ spec:
             secretName: {{ $ownerSecret }}
             defaultMode: 0400
         {{- end }}
+{{- if not (eq ($g.networkPolicy | default dict).enabled false) }}
+---
+{{- /* Egress for the Job in a namespace that denies by default: the
+cluster's instances on the PostgreSQL port (CNPG's -rw Service resolves to
+the primary's pod, which carries cnpg.io/cluster), and DNS on port 53 to
+networkPolicy.dnsTo (empty = any destination, port 53 only; EKS Auto Mode
+serves DNS from the node, so the platform passes its VPC CIDR). The
+cluster's own ingress policy, if it has one, must admit the Job's pods. A
+plain resource, not a hook: it exists before the post-install Job runs. */}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: cnpg-database-grants
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: cnpg-database-grants
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ .Values.clusterName | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ $g.port | default 5432 | int }}
+    - {{- with ($g.networkPolicy | default dict).dnsTo }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+{{- end }}
 {{- end }}

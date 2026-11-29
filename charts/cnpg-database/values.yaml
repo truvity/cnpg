@@ -73,6 +73,13 @@ grants:
     pullPolicy: IfNotPresent
   # Empty = 10m/32Mi requested, 64Mi limit.
   resources: {}
+  # A NetworkPolicy giving the Job egress to the cluster's instances on
+  # port and to DNS on 53, for namespaces that deny egress by default.
+  # dnsTo: NetworkPolicy peers for DNS; empty = any destination, port 53
+  # only (EKS Auto Mode serves DNS from the node: pass the VPC CIDR).
+  networkPolicy:
+    enabled: true
+    dnsTo: []
 # Unprivileged roles. superuser, replication, bypassrls, createrole and
 # createdb are refused at render time.
 # - name: svc_a
