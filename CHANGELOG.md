@@ -6,6 +6,7 @@ upgrade is expected to clear.
 
 ## v2.44.0
 
+- **Fixed (pgclient):** on pgx 5.13 or later a pgclient connection sent no client certificate, so certificate auth failed with "connection requires a valid client certificate" (SQLSTATE 28000). pgx 5.13 keeps a file-backed certificate in a loader tied to the parsed TLS configuration, and pgclient's `BeforeConnect` hands each new connection a freshly parsed one. pgclient now reads `tls.crt` and `tls.key` at each TLS handshake (`GetClientCertificate`). The certificate is sent on any pgx version and whatever acceptable-CA list the server names, and a renewed Secret is used by the next connection. pgx moves to 5.13.0. **Consumers on pgx 5.13+ need this release;** until they take it, hold pgx below 5.13. New test `TestClientCertificateSurvivesBeforeConnect` (fails before the fix).
 - **Added (cnpg-database):** the grants Job and its NetworkPolicy, both named `<clusterName>-<component>-<lane>-grants`, are refused at render time when that name is over 63 characters (the Job's name is its pods' `job-name` label value). Before, such a release rendered and failed at apply. A name of 63 or fewer renders as before: no existing render moves. New test `TestGrants_NameOver63`.
 
 ## v2.43.1
