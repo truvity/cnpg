@@ -2,6 +2,7 @@ package pgclient
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -136,6 +137,26 @@ func finishConnConfig(c Config, cc *pgx.ConnConfig) (*pgx.ConnConfig, error) {
 	// the caller configured is what is used.
 	if len(cc.Fallbacks) != 0 || cc.TLSConfig == nil || cc.TLSConfig.InsecureSkipVerify || cc.TLSConfig.ServerName == "" || cc.TLSConfig.RootCAs == nil {
 		return nil, errors.New("pgclient: the driver did not produce a verify-full configuration; refusing to connect")
+	}
+	// The client certificate is read from its files on every TLS handshake
+	// (GetClientCertificate), never held in TLSConfig.Certificates. Two
+	// reasons. pgx 5.13 keeps a file-backed certificate in a loader keyed by
+	// the parsed *tls.Config, so the fresh TLSConfig BeforeConnect hands each
+	// connection would carry none and the server sees no certificate
+	// ("connection requires a valid client certificate"). And with
+	// GetClientCertificate Go sends the certificate whatever acceptable-CA list
+	// the server names, as libpq and pgjdbc do. A renewed Secret is picked up by
+	// the next connection on any pgx version.
+	if c.SSLCert != "" {
+		cert, key := c.SSLCert, c.SSLKey
+		cc.TLSConfig.Certificates = nil
+		cc.TLSConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			pair, err := tls.LoadX509KeyPair(cert, key)
+			if err != nil {
+				return nil, fmt.Errorf("pgclient: load client certificate: %w", err)
+			}
+			return &pair, nil
+		}
 	}
 	cc.ConnectTimeout = c.ConnectTimeout
 	if c.ApplicationName != "" {
