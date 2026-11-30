@@ -2,8 +2,8 @@
   "lockfile_version": "1",
   "packages": {
     "github:NixOS/nixpkgs/nixpkgs-unstable": {
-      "last_modified": "2026-11-21T08:18:15Z",
-      "resolved": "github:NixOS/nixpkgs/93a9ed0a866099a230ed5146a5bb7d16fd5c9b14?lastModified=1795249095"
+      "last_modified": "2026-11-29T13:33:18Z",
+      "resolved": "github:NixOS/nixpkgs/d9479961b0aad699cf4ab2f6b5b4d8751dabeaea?lastModified=1795959198"
     },
     "go@1.27.0": {
       "last_modified": "2026-08-27T07:16:00Z",
@@ -507,9 +507,9 @@
       }
     },
     "nodejs@22": {
-      "last_modified": "2026-11-13T07:26:56Z",
+      "last_modified": "2026-11-28T20:25:06Z",
       "plugin_version": "0.0.6",
-      "resolved": "github:NixOS/nixpkgs/e126e9e73c335158ff8279ac14d5f4afec153716#nodejs_22",
+      "resolved": "github:NixOS/nixpkgs/9de57ddbd4f8f6001f08020a2db0187e2e499888#nodejs_22",
       "source": "devbox-search",
       "version": "22.23.5",
       "systems": {
@@ -517,31 +517,31 @@
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/53zlm256jl6781j6grsy8kzs9ysy7hc5-nodejs-22.23.5",
+              "path": "/nix/store/q731jriax6gw8gmbji33s1m2jzivrh45-nodejs-22.23.5",
               "default": true
             }
           ],
-          "store_path": "/nix/store/53zlm256jl6781j6grsy8kzs9ysy7hc5-nodejs-22.23.5"
+          "store_path": "/nix/store/q731jriax6gw8gmbji33s1m2jzivrh45-nodejs-22.23.5"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/s6zi3nj2jwqz65xz4m6qrdj4p7qahxn0-nodejs-22.23.5",
+              "path": "/nix/store/0pfcmwaam8ji2xfa622d2cd01pv4vjvk-nodejs-22.23.5",
               "default": true
             }
           ],
-          "store_path": "/nix/store/s6zi3nj2jwqz65xz4m6qrdj4p7qahxn0-nodejs-22.23.5"
+          "store_path": "/nix/store/0pfcmwaam8ji2xfa622d2cd01pv4vjvk-nodejs-22.23.5"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/d8354ij82yyprha74a5r7y2rbj01cik9-nodejs-22.23.5",
+              "path": "/nix/store/zypldsi0cha9mv7bb66msp5rd1abag9c-nodejs-22.23.5",
               "default": true
             }
           ],
-          "store_path": "/nix/store/d8354ij82yyprha74a5r7y2rbj01cik9-nodejs-22.23.5"
+          "store_path": "/nix/store/zypldsi0cha9mv7bb66msp5rd1abag9c-nodejs-22.23.5"
         }
       }
     },
@@ -603,8 +603,8 @@
       }
     },
     "temurin-bin-21@21.0.12": {
-      "last_modified": "2026-11-13T07:26:56Z",
-      "resolved": "github:NixOS/nixpkgs/e126e9e73c335158ff8279ac14d5f4afec153716#temurin-bin-21",
+      "last_modified": "2026-11-22T18:15:35Z",
+      "resolved": "github:NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356#temurin-bin-21",
       "source": "devbox-search",
       "version": "21.0.12",
       "systems": {
@@ -622,11 +622,11 @@
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/na5ydqk21zdqh3v2adapk5cn1ar3v1ad-temurin-bin-21.0.12",
+              "path": "/nix/store/qrlw4x9lnmik29kqmvjsky00l64p9ycg-temurin-bin-21.0.12",
               "default": true
             }
           ],
-          "store_path": "/nix/store/na5ydqk21zdqh3v2adapk5cn1ar3v1ad-temurin-bin-21.0.12"
+          "store_path": "/nix/store/qrlw4x9lnmik29kqmvjsky00l64p9ycg-temurin-bin-21.0.12"
         },
         "x86_64-linux": {
           "outputs": [
