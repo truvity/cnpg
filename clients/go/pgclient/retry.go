@@ -119,6 +119,15 @@ func IsRetryable(err error) bool {
 	if errors.As(err, &unknown) || errors.As(err, &hostname) || errors.As(err, &invalid) || errors.As(err, &verify) {
 		return false
 	}
+	// A TLS alert the server sent ("remote error: tls: unknown certificate
+	// authority", "bad certificate"): it refused our certificate or our
+	// handshake, which another attempt will not change. Since the client
+	// certificate is always sent (GetClientCertificate), a client certificate
+	// from the wrong authority ends here rather than as a PostgreSQL 28000.
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "remote error" {
+		return false
+	}
 	var connErr *pgconn.ConnectError
 	if errors.As(err, &connErr) {
 		// Dial failures and connect timeouts. A TLS verification failure was
