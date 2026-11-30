@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## v2.44.0
+
+- **Added (cnpg-database):** the grants Job and its NetworkPolicy, both named `<clusterName>-<component>-<lane>-grants`, are refused at render time when that name is over 63 characters (the Job's name is its pods' `job-name` label value). Before, such a release rendered and failed at apply. A name of 63 or fewer renders as before: no existing render moves. New test `TestGrants_NameOver63`.
+
 ## v2.43.1
 
 - Dependency updates.
