@@ -83,7 +83,7 @@ spec:
     # Per-database client CA (delivered by trust-manager, no ca.key) and
     # our own replication certificate: the operator accepts a client CA
     # without its key only when replicationTLSSecret is given too.
-    clientCASecret: {{ .Values.clusterName }}-client-ca
+    clientCASecret: {{ include "cnpg-cluster.clientCAName" . }}
     replicationTLSSecret: {{ include "cnpg-cluster.replicationSecretName" . }}
     {{- end }}
   {{- end }}

@@ -168,6 +168,26 @@ operator-owned Secret. */}}
 {{- printf "cnpg-%s-%s" .Values.namespace .Values.clusterName -}}
 {{- end -}}
 
+{{/* The client-CA Secret the Cluster reads (spec.certificates.clientCASecret)
+and the trust-manager Bundle that writes it: they share one name, because a
+Bundle's target Secret takes the Bundle's name. A Bundle is cluster-scoped, so
+the name must be unique across namespaces. By default it is
+<clusterName>-client-ca, unique while every cluster name is. With
+trust.bundle.namespaced (a shared cluster, which has the same name in every
+namespace, e.g. primary-pg) it is the namespace-unique trust name,
+cnpg-<namespace>-<clusterName>-client-ca. Refused over 63 characters. */}}
+{{- define "cnpg-cluster.clientCAName" -}}
+{{- $b := (.Values.trust | default dict).bundle | default dict -}}
+{{- $n := printf "%s-client-ca" .Values.clusterName -}}
+{{- if eq ($b.namespaced | default false) true -}}
+{{- $n = printf "%s-client-ca" (include "cnpg-cluster.trustName" .) -}}
+{{- end -}}
+{{- if gt (len $n) 63 -}}
+{{- fail (printf "trust.bundle: the client-CA Bundle and Secret name %q is %d characters, over 63; shorten namespace or clusterName" $n (len $n)) -}}
+{{- end -}}
+{{- $n -}}
+{{- end -}}
+
 {{/* Validates and returns the trust namespace. */}}
 {{- define "cnpg-cluster.trustNamespace" -}}
 {{- $ns := (.Values.trust | default dict).namespace | default "" -}}
