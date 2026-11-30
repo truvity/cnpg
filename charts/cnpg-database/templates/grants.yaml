@@ -27,6 +27,12 @@ chart's. Needs slot mode: the owner's credential is the slot's. */}}
 {{- $ref := printf "%s:%s" ($img.repository | default "ghcr.io/truvity/cnpg/cnpgctl") ($img.tag | default .Chart.AppVersion) }}
 {{- with $img.digest }}{{ $ref = printf "%s@%s" $ref . }}{{ end }}
 {{- $name := printf "%s-grants" $slot.stem }}
+{{- /* The Job's name is also its pods' job-name label value, and the
+NetworkPolicy shares it: both must fit the 63 characters of a label value
+and a DNS label. Refused here, at render time, not at apply. */}}
+{{- if gt (len $name) 63 }}
+{{- fail (printf "grants: the Job and NetworkPolicy name %q is %d characters, over 63; shorten clusterName, slot.component or slot.lane (the stem is <clusterName>-<component>-<lane>)" $name (len $name)) }}
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:

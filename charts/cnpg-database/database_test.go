@@ -453,6 +453,29 @@ func TestGrants_NetworkPolicy(t *testing.T) {
 	assert.Empty(t, byKind(objs, "NetworkPolicy"))
 }
 
+// TestGrants_NameOver63: the grants Job and NetworkPolicy share the name
+// <stem>-grants; at 63 characters it renders, at 64 the render is refused.
+func TestGrants_NameOver63(t *testing.T) {
+	// "primary-pg-" (11) + component + "-" + lane + "-grants" (7).
+	slot := func(component string) map[string]any {
+		return map[string]any{
+			"clusterName": "primary-pg",
+			"slot":        map[string]any{"component": component, "lane": "primary"},
+			"grants":      map[string]any{"enabled": true},
+		}
+	}
+	// 11 + c + 1 + 7 + 7 = 63 when c = 37.
+	fits := "a" + strings.Repeat("b", 36)
+	objs, err := renderSlot(t, slot(fits))
+	require.NoError(t, err)
+	require.Len(t, byKind(objs, "Job"), 1)
+	assert.Len(t, byKind(objs, "Job")[0]["metadata"].(map[string]any)["name"], 63)
+
+	_, err = renderSlot(t, slot(fits+"c"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "over 63")
+}
+
 func merged(a, b map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range a {
