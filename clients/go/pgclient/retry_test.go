@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"syscall"
 	"testing"
 	"time"
@@ -41,6 +42,8 @@ func TestIsRetryable(t *testing.T) {
 		{"connection reset", fmt.Errorf("write: %w", syscall.ECONNRESET), true},
 		{"unknown authority", x509.UnknownAuthorityError{}, false},
 		{"hostname mismatch", x509.HostnameError{Host: "x"}, false},
+		{"server refused our certificate (TLS alert)", fmt.Errorf("failed to receive message: %w", &net.OpError{Op: "remote error", Net: "tcp", Err: errors.New("tls: unknown certificate authority")}), false},
+		{"dial refused", &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, true},
 		{"canceled", context.Canceled, false},
 		{"caller deadline", context.DeadlineExceeded, false},
 		{"plain error", errors.New("boom"), false},
