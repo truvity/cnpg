@@ -611,6 +611,12 @@ trust:
   # secret targets enabled and authorized for that Secret name.
   bundle:
     enabled: null   # unset = false; posture platform: true
+    # Name the Bundle and its target Secret after the namespace-unique trust
+    # name, cnpg-<namespace>-<clusterName>-client-ca, instead of
+    # <clusterName>-client-ca. A Bundle is cluster-scoped: turn this on for a
+    # cluster whose name repeats across namespaces (a shared primary-pg).
+    # trust-manager must be authorized for the new Secret name.
+    namespaced: false
     # Extra PEM roots to trust, e.g. a people root for the pg_ident
     # `people` mapping.
     extraCertificates: []

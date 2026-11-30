@@ -156,14 +156,15 @@ subjects:
 {{- $tns := include "cnpg-cluster.trustNamespace" . }}
 ---
 # trust-manager copies the CA certificate (never its key) into the
-# database namespace as {{ .Values.clusterName }}-client-ca, where the
+# database namespace as {{ include "cnpg-cluster.clientCAName" . }}, where the
 # Cluster's spec.certificates.clientCASecret reads it. A Bundle is
-# cluster-scoped and its target Secret shares its name: the cluster name
-# must therefore be unique across namespaces.
+# cluster-scoped and its target Secret shares its name, so the name is
+# unique across namespaces: <clusterName>-client-ca, or with
+# trust.bundle.namespaced cnpg-<namespace>-<clusterName>-client-ca.
 apiVersion: trust.cert-manager.io/v1alpha1
 kind: Bundle
 metadata:
-  name: {{ .Values.clusterName }}-client-ca
+  name: {{ include "cnpg-cluster.clientCAName" . }}
   {{- with .Values.labels }}
   labels:
     {{- toYaml . | nindent 4 }}

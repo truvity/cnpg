@@ -371,6 +371,7 @@
           "type": "object", "additionalProperties": false,
           "properties": {
             "enabled": { "type": ["boolean", "null"] },
+            "namespaced": { "type": "boolean", "description": "Name the Bundle and the client-CA Secret cnpg-<namespace>-<clusterName>-client-ca (unique across namespaces) instead of <clusterName>-client-ca. For a cluster whose name repeats across namespaces." },
             "extraCertificates": { "type": "array", "items": { "type": "string", "pattern": "BEGIN CERTIFICATE" }, "description": "Extra PEM roots added to the client CA bundle." }
           }
         }

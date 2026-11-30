@@ -34,8 +34,9 @@ subjects:
 # trust-manager copies the CA certificate (never its key) into the
 # database namespace as pg-client-ca, where the
 # Cluster's spec.certificates.clientCASecret reads it. A Bundle is
-# cluster-scoped and its target Secret shares its name: the cluster name
-# must therefore be unique across namespaces.
+# cluster-scoped and its target Secret shares its name, so the name is
+# unique across namespaces: <clusterName>-client-ca, or with
+# trust.bundle.namespaced cnpg-<namespace>-<clusterName>-client-ca.
 apiVersion: trust.cert-manager.io/v1alpha1
 kind: Bundle
 metadata:
