@@ -4,8 +4,9 @@
 // Package chart_test pins cnpg-backup-access to the Go library: the inline
 // policy of every Role the chart renders must equal, byte for byte, what
 // backupstore.TenantRolePolicy renders for the same bucket, prefix and
-// purpose (an SSE-S3, SingleProject bucket). The template builds the JSON on
-// its own, so this test is what keeps the two in step.
+// purpose (an SSE-S3, SingleProject bucket; with bucket.kms, the VaultKey
+// mode). The template builds the JSON on its own, so this test is what keeps
+// the two in step.
 package chart_test
 
 import (
@@ -410,4 +411,121 @@ clusters: [{name: app, namespace: ns, roleNames: {}}]
 	}
 
 	assert.Equal(t, 2, roles)
+}
+
+const (
+	vaultAccount = "111111111111"
+	vaultAlias   = "alias/vault/prod/example-pg"
+)
+
+// TestVaultKMSPolicyEqualsBackupstoreTenantRolePolicy: with bucket.kms set,
+// every Role's policy equals TenantRolePolicy with the same VaultKey, byte
+// for byte, in both partitions whose S3 endpoints differ.
+func TestVaultKMSPolicyEqualsBackupstoreTenantRolePolicy(t *testing.T) {
+	for _, tc := range []struct{ partition, region string }{
+		{"aws", "eu-west-1"},
+		{"aws-cn", "cn-north-1"},
+	} {
+		objs := render(t, `
+global: {accountID: "`+account+`", eksClusterName: example-eks, region: `+tc.region+`, rolePrefix: example, partition: `+tc.partition+`}
+bucket: {name: `+bucket+`, kms: {keyAlias: `+vaultAlias+`, accountID: "`+vaultAccount+`"}}
+clusters:
+  - {name: app-pg, namespace: app}
+  - {name: ledger-pg, namespace: ledger, prefix: custom/ledger/}
+`)
+
+		prefixes := map[string]string{"app-pg": "app/app-pg/", "ledger-pg": "custom/ledger/"}
+		seen := 0
+
+		for _, o := range objs {
+			if o["kind"] != "Role" {
+				continue
+			}
+
+			n := strings.TrimPrefix(name(o), "example-")
+			purpose := backupstore.PurposeArchive
+
+			if strings.HasSuffix(n, "-restore") {
+				purpose = backupstore.PurposeRestore
+			}
+
+			prefix := prefixes[strings.TrimSuffix(strings.TrimSuffix(n, "-archive"), "-restore")]
+			require.NotEmptyf(t, prefix, "unexpected Role %s", name(o))
+
+			expected, err := backupstore.TenantRolePolicy(backupstore.TenantRolePolicyArgs{
+				BucketARN: fmt.Sprintf("arn:%s:s3:::%s", tc.partition, bucket),
+				VaultKey:  &backupstore.VaultKey{Alias: vaultAlias, AccountID: vaultAccount, Region: tc.region},
+				Tenants: []backupstore.Tenant{{
+					RoleARN: fmt.Sprintf("arn:%s:iam::%s:role/%s", tc.partition, account, name(o)),
+					Prefix:  prefix,
+					Purpose: purpose,
+				}},
+			})
+			require.NoError(t, err)
+
+			policies := spec(o)["inlinePolicies"].(map[string]any)
+			require.Len(t, policies, 1)
+			assert.Equal(t, expected, policies["cnpg-backup-"+string(purpose)], "%s %s", tc.partition, name(o))
+
+			seen++
+		}
+
+		assert.Equal(t, 4, seen, tc.partition)
+	}
+}
+
+// TestVaultKMSPolicyShape states what the vault mode promises, beside the
+// byte comparison: no encryption condition on the put, a list that admits a
+// HeadBucket, the key by alias through S3 for this bucket, and archive alone
+// may generate data keys.
+func TestVaultKMSPolicyShape(t *testing.T) {
+	objs := render(t, `
+global: {accountID: "`+account+`", eksClusterName: example-eks, region: eu-west-1, rolePrefix: example}
+bucket: {name: `+bucket+`, kms: {keyAlias: `+vaultAlias+`, accountID: "`+vaultAccount+`"}}
+clusters: [{name: pg, namespace: ns}]
+`)
+
+	roles := 0
+
+	for _, o := range objs {
+		if o["kind"] != "Role" {
+			continue
+		}
+
+		roles++
+
+		for _, p := range spec(o)["inlinePolicies"].(map[string]any) {
+			doc := p.(string)
+			assert.NotContains(t, doc, "x-amz-server-side-encryption")
+			assert.NotContains(t, doc, "Delete")
+			assert.Contains(t, doc, `"StringLikeIfExists":{"s3:prefix":["ns/pg/*"]}`)
+			assert.Contains(t, doc, `"Resource":"arn:aws:kms:eu-west-1:`+vaultAccount+`:key/*"`)
+			assert.Contains(t, doc, `"kms:ResourceAliases":"`+vaultAlias+`"`)
+			assert.Contains(t, doc, `"kms:ViaService":"s3.eu-west-1.amazonaws.com"`)
+			assert.Contains(t, doc, `"kms:EncryptionContext:aws:s3:arn":"arn:aws:s3:::`+bucket+`"`)
+
+			if strings.HasSuffix(name(o), "-restore") {
+				assert.NotContains(t, doc, "kms:GenerateDataKey")
+				assert.Contains(t, doc, `"Sid":"Kms1Restore"`)
+			} else {
+				assert.Contains(t, doc, `"Action":["kms:GenerateDataKey*","kms:Decrypt"]`)
+				assert.Contains(t, doc, `"Sid":"Kms1Archive"`)
+			}
+		}
+	}
+
+	assert.Equal(t, 2, roles)
+}
+
+// TestEmptyKMSIsTheSSES3Render: bucket.kms with both fields empty renders the
+// same objects as no bucket.kms at all.
+func TestEmptyKMSIsTheSSES3Render(t *testing.T) {
+	const head = `
+global: {accountID: "` + account + `", eksClusterName: example-eks, region: eu-west-1, rolePrefix: example}
+clusters: [{name: pg, namespace: ns}]
+`
+
+	assert.Equal(t,
+		render(t, head+"bucket: {name: "+bucket+"}\n"),
+		render(t, head+"bucket: {name: "+bucket+`, kms: {keyAlias: "", accountID: ""}}`+"\n"))
 }

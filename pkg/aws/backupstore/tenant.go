@@ -288,6 +288,79 @@ func sseS3Deny(bucket string) policyStatement {
 	}
 }
 
+// VaultKey is the customer-managed KMS key of a bucket in ANOTHER account (a
+// vault), which encrypts by default with SSE-KMS and S3 Bucket Key on. The
+// key is named by its alias, not its ARN: the role policy admits any key of
+// the vault account and region that carries the alias, used through S3 for
+// this bucket only.
+type VaultKey struct {
+	// Alias is the key's alias, "alias/<name>". An AWS-managed alias
+	// ("alias/aws/...") is refused.
+	Alias string
+	// AccountID is the account the key lives in (the vault).
+	AccountID string
+	// Region is the key's and the bucket's region.
+	Region string
+}
+
+func (v VaultKey) validate() []error {
+	var errs []error
+
+	switch {
+	case !strings.HasPrefix(v.Alias, "alias/") || v.Alias == "alias/" || strings.ContainsAny(v.Alias, "*?"):
+		errs = append(errs, fmt.Errorf("tenant role policy: VaultKey.Alias %q is not alias/<name>", v.Alias))
+	case strings.HasPrefix(v.Alias, "alias/aws/"):
+		errs = append(errs, fmt.Errorf("tenant role policy: VaultKey.Alias %q is an AWS-managed key, not the vault's", v.Alias))
+	}
+
+	if len(v.AccountID) != 12 || strings.Trim(v.AccountID, "0123456789") != "" {
+		errs = append(errs, fmt.Errorf("tenant role policy: VaultKey.AccountID %q is not a 12-digit account", v.AccountID))
+	}
+
+	if v.Region == "" {
+		errs = append(errs, errors.New("tenant role policy: VaultKey.Region is empty"))
+	}
+
+	return errs
+}
+
+// dnsSuffix is the partition's domain in service endpoints.
+func dnsSuffix(partition string) string {
+	if partition == "aws-cn" {
+		return "amazonaws.com.cn"
+	}
+
+	return "amazonaws.com"
+}
+
+// bucketPartition is the partition of arn:<partition>:s3:::<bucket>.
+func bucketPartition(arn string) (string, bool) {
+	p := strings.SplitN(arn, ":", 6)
+	if len(p) != 6 || p[0] != "arn" || p[1] == "" || p[2] != "s3" || p[3] != "" || p[4] != "" || p[5] == "" || strings.Contains(p[5], "/") {
+		return "", false
+	}
+
+	return p[1], true
+}
+
+// vaultKeyStatement is the use of a vault key: only the key that carries the
+// alias, only through S3 in the key's region, and only for this bucket. With
+// S3 Bucket Key on, the encryption context S3 sends is the bucket ARN, not
+// the object's.
+func vaultKeyStatement(sid string, actions []string, partition, bucketARN string, v VaultKey) map[string]any {
+	return map[string]any{
+		polSid: sid, polEffect: polAllow, polAction: actions,
+		polResource: fmt.Sprintf("arn:%s:kms:%s:%s:key/*", partition, v.Region, v.AccountID),
+		polCondition: map[string]any{
+			"ForAnyValue:StringEquals": map[string]any{"kms:ResourceAliases": v.Alias},
+			condStringEquals: map[string]any{
+				"kms:ViaService":                   fmt.Sprintf("s3.%s.%s", v.Region, dnsSuffix(partition)),
+				"kms:EncryptionContext:aws:s3:arn": bucketARN,
+			},
+		},
+	}
+}
+
 // TenantRolePolicyArgs is what the identity policy of a tenant role needs.
 type TenantRolePolicyArgs struct {
 	// BucketARN is the ARN of the backup bucket.
@@ -295,7 +368,16 @@ type TenantRolePolicyArgs struct {
 	// Encryption is the bucket's mode; empty is EncryptionKMS.
 	Encryption Encryption
 	// KMSKeyARN is the bucket's key. Required in KMS mode, ignored in SSE-S3.
+	// Empty with VaultKey.
 	KMSKeyARN string
+	// VaultKey, when set, is the vault mode: the bucket is in another account
+	// and encrypts by default with this key (SSE-KMS, S3 Bucket Key on).
+	// s3:PutObject carries no encryption condition (the client sends no
+	// header, so the bucket's default key applies), s3:ListBucket is limited
+	// with StringLikeIfExists (a HeadBucket carries no prefix), and each
+	// tenant gets a Kms<n><Purpose> statement on the key. Encryption must be
+	// KMS (or empty), KMSKeyARN empty and SingleProject false.
+	VaultKey *VaultKey
 	// Tenants are every tenant of ONE role (usually one).
 	Tenants []Tenant
 	// SingleProject lists the whole bucket instead of the tenant's prefix;
@@ -312,7 +394,10 @@ type TenantRolePolicyArgs struct {
 //     s3:PutObjectTagging on its prefix; s3:ListBucket limited to the prefix;
 //   - restore: s3:GetObject on its prefix and s3:ListBucket limited to it;
 //   - in KMS mode only, the key (encrypt and decrypt for archive, decrypt
-//     for restore).
+//     for restore);
+//   - with VaultKey, per tenant the vault key (kms:GenerateDataKey* and
+//     kms:Decrypt for archive, kms:Decrypt for restore) by alias, through S3,
+//     for this bucket, and s3:ListBucket limited with StringLikeIfExists.
 func TenantRolePolicy(a TenantRolePolicyArgs) (string, error) {
 	var errs []error
 
@@ -328,7 +413,28 @@ func TenantRolePolicy(a TenantRolePolicyArgs) (string, error) {
 		errs = append(errs, fmt.Errorf("tenant role policy: unknown Encryption %q", a.Encryption))
 	}
 
-	if a.Encryption.kms() && a.KMSKeyARN == "" {
+	var partition string
+
+	if v := a.VaultKey; v != nil {
+		errs = append(errs, v.validate()...)
+
+		if !a.Encryption.kms() {
+			errs = append(errs, fmt.Errorf("tenant role policy: VaultKey needs Encryption %q, not %q", EncryptionKMS, a.Encryption))
+		}
+
+		if a.KMSKeyARN != "" {
+			errs = append(errs, errors.New("tenant role policy: KMSKeyARN and VaultKey are both set"))
+		}
+
+		if a.SingleProject {
+			errs = append(errs, errors.New("tenant role policy: VaultKey limits s3:ListBucket to the prefix; SingleProject must be false"))
+		}
+
+		var ok bool
+		if partition, ok = bucketPartition(a.BucketARN); !ok && a.BucketARN != "" {
+			errs = append(errs, fmt.Errorf("tenant role policy: BucketARN %q is not arn:<partition>:s3:::<bucket>", a.BucketARN))
+		}
+	} else if a.Encryption.kms() && a.KMSKeyARN == "" {
 		errs = append(errs, errors.New("tenant role policy: KMSKeyARN is empty in KMS mode"))
 	}
 
@@ -377,14 +483,28 @@ func TenantRolePolicy(a TenantRolePolicyArgs) (string, error) {
 		list := map[string]any{
 			polSid: "List" + n, polEffect: polAllow, polAction: []string{actListBucket}, polResource: a.BucketARN,
 		}
-		if !a.SingleProject {
+
+		switch {
+		case a.VaultKey != nil:
+			// IfExists: barman-cloud's HeadBucket carries no s3:prefix.
+			list[polCondition] = map[string]any{"StringLikeIfExists": map[string]any{"s3:prefix": []string{t.Prefix + "*"}}}
+		case !a.SingleProject:
 			list[polCondition] = map[string]any{"StringLike": map[string]any{"s3:prefix": []string{t.Prefix + "*"}}}
 		}
 
 		statements = append(statements, list)
+
+		if a.VaultKey != nil {
+			actions := []string{actKMSDecrypt}
+			if t.Purpose == PurposeArchive {
+				actions = []string{"kms:GenerateDataKey*", actKMSDecrypt}
+			}
+
+			statements = append(statements, vaultKeyStatement("Kms"+n, actions, partition, a.BucketARN, *a.VaultKey))
+		}
 	}
 
-	if a.Encryption.kms() {
+	if a.Encryption.kms() && a.VaultKey == nil {
 		actions := []string{actKMSDecrypt, "kms:DescribeKey"}
 		if archives {
 			actions = []string{"kms:Encrypt", actKMSDecrypt, "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"}

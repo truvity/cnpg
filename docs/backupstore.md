@@ -373,6 +373,18 @@ They are plain JSON, so the estate can put the same string in a Pulumi
 
 KMS mode adds the key. No document holds a delete action; a test enforces it.
 
+`TenantRolePolicyArgs.VaultKey` (alias, account, region) is the vault mode, for
+a bucket in another account that encrypts by default with SSE-KMS by a
+dedicated key (S3 Bucket Key on), which this package does not build:
+`s3:PutObject` without an encryption condition, `s3:ListBucket` with
+`StringLikeIfExists` on the prefix, and per tenant a `Kms<n><Purpose>`
+statement (archive: `kms:GenerateDataKey*`, `kms:Decrypt`; restore:
+`kms:Decrypt`) on `arn:<partition>:kms:<region>:<account>:key/*`, conditioned on
+`kms:ResourceAliases`, `kms:ViaService` (S3 in the region) and
+`kms:EncryptionContext:aws:s3:arn` (the bucket ARN). It needs KMS `Encryption`,
+an empty `KMSKeyARN` and `SingleProject` false. `cnpg-backup-access`'s
+`bucket.kms` renders the same bytes ([backup-access.md](backup-access.md)).
+
 ## Lifecycle
 
 `Args.Lifecycle` (a `Lifecycle`) replaces hand-written rules with parameters:

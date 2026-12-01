@@ -1,0 +1,16 @@
+# Vault mode: a bucket in another account, SSE-KMS by default with a
+# dedicated customer-managed key (bucket.kms). No AES256 condition on the put,
+# a prefix-limited list with StringLikeIfExists, and the key by alias.
+global:
+  accountID: "123456789012"
+  region: eu-west-1
+  eksClusterName: example-eks
+  rolePrefix: example
+bucket:
+  name: example-vault-backup
+  kms:
+    keyAlias: alias/vault/prod/example-pg
+    accountID: "111111111111"
+clusters:
+  - name: example-pg
+    namespace: example

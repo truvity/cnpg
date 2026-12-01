@@ -40,6 +40,21 @@ global:
 bucket:
   # The project's bucket in the backup account (a SingleProject bucket).
   name: ""
+  # Opt-in vault mode: the bucket is in ANOTHER account (a vault) and its
+  # default encryption is SSE-KMS by a dedicated customer-managed key, with S3
+  # Bucket Key on. Off while both fields are empty: the policies are then the
+  # SSE-S3 ones (s3:PutObject only with the AES256 header). With both set:
+  # s3:PutObject carries no encryption condition (the client sends no header,
+  # so the ObjectStore's encryption must be empty and the bucket's default key
+  # applies), s3:ListBucket is limited to the prefix with StringLikeIfExists,
+  # and each role may use the key (archive: kms:GenerateDataKey* and
+  # kms:Decrypt; restore: kms:Decrypt) only through S3 in global.region and
+  # only for this bucket. Set both or neither.
+  kms:
+    # The key's alias, e.g. alias/vault/<env>/<name>. Not an alias/aws/ one.
+    keyAlias: ""
+    # The account the key lives in (the vault).
+    accountID: ""
 
 # One entry per CloudNativePG cluster; see the README for the fields.
 clusters: []
