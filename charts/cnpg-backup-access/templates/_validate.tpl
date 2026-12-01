@@ -10,6 +10,14 @@ names the key. Every rule has a fixture under tests/invalid/cnpg-backup-access/.
 {{- if not $g.eksClusterName }}{{ fail "global.eksClusterName is required: the EKS cluster of the Pod Identity associations" }}{{ end }}
 {{- if not $g.region }}{{ fail "global.region is required: the region of the EKS cluster, for the aws:SourceArn the trust policy pins" }}{{ end }}
 {{- if not $g.rolePrefix }}{{ fail "global.rolePrefix is required: Role names are <rolePrefix>-<cluster>-archive|restore" }}{{ end }}
+{{- /* bucket.kms: both fields or neither. An alias without the account would
+admit a key of that alias in any account; an account without the alias, any
+of its keys. */}}
+{{- with .Values.bucket.kms }}
+{{- if and .keyAlias (not .accountID) }}{{ fail "bucket.kms.accountID is required with bucket.kms.keyAlias: the vault account the key lives in" }}{{ end }}
+{{- if and .accountID (not .keyAlias) }}{{ fail "bucket.kms.keyAlias is required with bucket.kms.accountID: the alias of the vault key (alias/<name>)" }}{{ end }}
+{{- if and .keyAlias (hasPrefix "alias/aws/" .keyAlias) }}{{ fail (printf "bucket.kms.keyAlias %q is an AWS-managed key; name the vault's customer-managed key" .keyAlias) }}{{ end }}
+{{- end }}
 {{- $names := dict }}
 {{- $prefixes := dict }}
 {{- $sas := dict }}

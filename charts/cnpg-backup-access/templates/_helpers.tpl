@@ -22,25 +22,58 @@
 {{- end -}}
 
 {{/* The identity policy of one tenant role, as the compact JSON that
-backupstore.TenantRolePolicy renders for an SSE-S3, SingleProject bucket:
-the same statements, Sids, actions and AES256 condition, keys in sorted order
-(Go sorts map keys, so does toJson). A test compares the two byte for byte.
+backupstore.TenantRolePolicy renders: the same statements, Sids, actions and
+conditions, keys in sorted order (Go sorts map keys, so does toJson). A test
+compares the two byte for byte.
+
+Without bucket.kms: an SSE-S3, SingleProject bucket (the AES256 condition on
+s3:PutObject, the unprefixed s3:ListBucket, no KMS statement).
+With bucket.kms: TenantRolePolicyArgs.VaultKey, a bucket in another account
+that encrypts by default with SSE-KMS by that key (S3 Bucket Key on). No
+encryption condition on s3:PutObject (the client sends no header, the bucket's
+default key applies), s3:ListBucket limited with StringLikeIfExists (a
+HeadBucket carries no prefix), and Kms1<Purpose> on the key by alias, through
+S3 in the region, for this bucket only (with Bucket Key on, the encryption
+context is the bucket ARN).
+
 Called with (dict "bucket" name "partition" p "prefix" prefix "purpose"
-"archive"|"restore"). The tenant is always the first and only one, so the Sid
-number is 1. */}}
+"archive"|"restore" "kms" bucket.kms "region" global.region). The tenant is
+always the first and only one, so the Sid number is 1. */}}
 {{- define "cnpg-backup-access.policy" -}}
 {{- $arn := printf "arn:%s:s3:::%s" .partition .bucket }}
 {{- $res := printf "%s/%s*" $arn .prefix }}
 {{- $n := printf "1%s" (title .purpose) }}
+{{- $vault := include "cnpg-backup-access.vaultOn" .kms }}
 {{- $stmts := list }}
 {{- if eq .purpose "archive" }}
+{{- if $vault }}
+{{- $stmts = append $stmts (dict "Sid" (printf "Put%s" $n) "Effect" "Allow" "Action" (list "s3:PutObject") "Resource" $res) }}
+{{- else }}
 {{- $stmts = append $stmts (dict "Sid" (printf "Put%s" $n) "Effect" "Allow" "Action" (list "s3:PutObject") "Resource" $res "Condition" (dict "StringEquals" (dict "s3:x-amz-server-side-encryption" "AES256"))) }}
+{{- end }}
 {{- $stmts = append $stmts (dict "Sid" (printf "Object%s" $n) "Effect" "Allow" "Action" (list "s3:AbortMultipartUpload" "s3:ListMultipartUploadParts" "s3:GetObject" "s3:PutObjectTagging") "Resource" $res) }}
 {{- else }}
 {{- $stmts = append $stmts (dict "Sid" (printf "Object%s" $n) "Effect" "Allow" "Action" (list "s3:GetObject") "Resource" $res) }}
 {{- end }}
+{{- if $vault }}
+{{- $stmts = append $stmts (dict "Sid" (printf "List%s" $n) "Effect" "Allow" "Action" (list "s3:ListBucket") "Resource" $arn "Condition" (dict "StringLikeIfExists" (dict "s3:prefix" (list (printf "%s*" .prefix))))) }}
+{{- $actions := ternary (list "kms:GenerateDataKey*" "kms:Decrypt") (list "kms:Decrypt") (eq .purpose "archive") }}
+{{- $suffix := ternary "amazonaws.com.cn" "amazonaws.com" (eq .partition "aws-cn") }}
+{{- $stmts = append $stmts (dict "Sid" (printf "Kms%s" $n) "Effect" "Allow" "Action" $actions
+  "Resource" (printf "arn:%s:kms:%s:%s:key/*" .partition .region .kms.accountID)
+  "Condition" (dict
+    "ForAnyValue:StringEquals" (dict "kms:ResourceAliases" .kms.keyAlias)
+    "StringEquals" (dict "kms:ViaService" (printf "s3.%s.%s" .region $suffix) "kms:EncryptionContext:aws:s3:arn" $arn))) }}
+{{- else }}
 {{- $stmts = append $stmts (dict "Sid" (printf "List%s" $n) "Effect" "Allow" "Action" (list "s3:ListBucket") "Resource" $arn) }}
+{{- end }}
 {{- dict "Version" "2012-10-17" "Statement" $stmts | toJson -}}
+{{- end -}}
+
+{{/* The vault mode is on when bucket.kms names a key (either field set;
+_validate.tpl refuses a half-set one). Called with bucket.kms. */}}
+{{- define "cnpg-backup-access.vaultOn" -}}
+{{- if and . (or .keyAlias .accountID) -}}true{{- end -}}
 {{- end -}}
 
 {{/* The trust policy: EKS Pod Identity, pinned to the source account, the

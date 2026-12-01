@@ -33,6 +33,9 @@ global:
   tags: {}                              # on every Role and association
 bucket:
   name: <bucket>                        # required: the project's bucket in the backup account
+  kms:                                  # optional vault mode: both or neither (see below)
+    keyAlias: alias/vault/<env>/<name>  # the vault key's alias (never alias/aws/...)
+    accountID: "<vault-account-id>"     # the account the key lives in
 clusters:
   - name: <cluster>                     # required; Role names derive from it, so unique
     namespace: <namespace>              # required
@@ -56,7 +59,10 @@ The render is refused (`templates/_validate.tpl`, fixtures in
 cluster or role prefix; a cluster named twice; a prefix that does not end in
 `/`, starts with `/` or holds a glob; a prefix used by two clusters; a
 ServiceAccount bound to two roles; an IAM role name over 64 characters; a bad
-`roleNames` (below); an unknown key (schema).
+`roleNames` (below); a half-set `bucket.kms` (an alias without the account or
+the reverse), an alias that is not `alias/<name>` or is AWS-managed
+(`alias/aws/...`), a vault account that is not 12 digits; an unknown key
+(schema).
 
 ## Two name shapes during an overlap: `roleNames`
 
@@ -101,7 +107,42 @@ SSE-S3, `SingleProject` bucket: the same Sids, statements, `AES256` condition
 on `s3:PutObject`, the unprefixed `s3:ListBucket`, and no delete. The Go test
 `charts/cnpg-backup-access/chart_test.go` renders the chart and compares each
 Role's policy with the library's, so a change to one without the other fails
-CI. The chart is SSE-S3 only (no KMS statement).
+CI. Without `bucket.kms` the chart is SSE-S3 only (no KMS statement); with it,
+the policies are the library's vault mode (`TenantRolePolicyArgs.VaultKey`),
+below, compared the same way.
+
+## A vault bucket with its own KMS key: `bucket.kms`
+
+For a bucket in **another account** (a vault) whose default encryption is
+SSE-KMS by a dedicated customer-managed key, with S3 Bucket Key on, set
+`bucket.kms.keyAlias` and `bucket.kms.accountID` (the key's account). Both or
+neither: with both empty the render is byte for byte the SSE-S3 one. The key's
+region is `global.region`. Each Role's policy then is:
+
+| Purpose | Statements |
+| --- | --- |
+| `archive` | `Put1Archive`: `s3:PutObject` on `<bucket>/<prefix>*` with **no** encryption condition; `Object1Archive`: `s3:AbortMultipartUpload`, `s3:ListMultipartUploadParts`, `s3:GetObject`, `s3:PutObjectTagging` on the prefix; `List1Archive`: `s3:ListBucket` on the bucket with `StringLikeIfExists` `s3:prefix` = `<prefix>*`; `Kms1Archive`: `kms:GenerateDataKey*`, `kms:Decrypt` |
+| `restore` | `Object1Restore`: `s3:GetObject` on the prefix; `List1Restore` as above; `Kms1Restore`: `kms:Decrypt` |
+
+The `Kms1*` statement's resource is `arn:<partition>:kms:<region>:<kms.accountID>:key/*`,
+narrowed by conditions to the one key and the one use:
+`ForAnyValue:StringEquals` `kms:ResourceAliases` = the alias,
+`StringEquals` `kms:ViaService` = `s3.<region>.amazonaws.com` (`.com.cn` in
+`aws-cn`) and `kms:EncryptionContext:aws:s3:arn` = the bucket ARN (with Bucket
+Key on, S3 sends the bucket ARN as the context, not the object's).
+
+Why no condition on the put: the client sends no
+`x-amz-server-side-encryption` header and the bucket's default key applies.
+Requiring `aws:kms` without naming the key would let S3 pick the AWS-managed
+`aws/s3` key. So the `ObjectStore` must send **no** encryption setting:
+`backup.encryption: ""` in `cnpg-cluster` (or a `cnpg-projects` entry), or
+`encryption: ""` on a `cnpg-project-platform` `objectStores[]` entry; each omits
+`data.encryption` and `wal.encryption`. `IfExists` on the list matters:
+barman-cloud's `HeadBucket` carries no `s3:prefix` and must pass.
+
+The vault's bucket policy and key policy (in the vault account) must admit the
+same role ARNs; they are not made here. The trust policy and the associations
+do not change.
 
 ## The authority chain
 
@@ -131,7 +172,7 @@ Flip it to `true` in the sync that moves the ServiceAccount; the order is in
 Point the barman-cloud `ObjectStore` (`cnpg-cluster`, `cnpg-project-platform`)
 at `s3://<bucket>/<namespace>/<cluster>` with `s3Credentials.inheritFromIAMRole:
 true` and `encryption: AES256` (the archive role's `s3:PutObject` is
-conditioned on it), leave `retentionPolicy` unset (`backup.retentionDays: 0`;
+conditioned on it; with `bucket.kms`, `encryption: ""` instead), leave `retentionPolicy` unset (`backup.retentionDays: 0`;
 the role cannot delete, the bucket lifecycle expires objects), and tag
 `cnpg-backup-retention: managed` (`backup.tags`) and `keep` on the history files
 (`backup.historyTags`), per backupstore.md. A restore or drill reads the archive prefix with the

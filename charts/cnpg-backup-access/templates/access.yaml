@@ -48,7 +48,7 @@ spec:
   description: {{ printf "CNPG %s access to %s for %s/%s" $p $.Values.bucket.name $c.namespace $c.name | toJson }}
   assumeRolePolicyDocument: {{ include "cnpg-backup-access.trust" (dict "g" $g "ns" $ns "sa" $sa) | toJson }}
   inlinePolicies:
-    cnpg-backup-{{ $p }}: {{ include "cnpg-backup-access.policy" (dict "bucket" $.Values.bucket.name "partition" ($g.partition | default "aws") "prefix" $prefix "purpose" $p) | toJson }}
+    cnpg-backup-{{ $p }}: {{ include "cnpg-backup-access.policy" (dict "bucket" $.Values.bucket.name "partition" ($g.partition | default "aws") "prefix" $prefix "purpose" $p "kms" $.Values.bucket.kms "region" $g.region) | toJson }}
   {{- with $g.permissionsBoundaryARN }}
   permissionsBoundary: {{ . }}
   {{- end }}

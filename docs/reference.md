@@ -131,6 +131,7 @@ Nothing renders until `clusters` is listed.
 | `global.useRoleRef` | bool | `false` | `roleRef` instead of the computed `roleARN`. |
 | `global.tags` | map | `{}` | Tags on every Role and association. |
 | `bucket.name` | string | required | The project's bucket in the backup account. |
+| `bucket.kms.keyAlias`, `bucket.kms.accountID` | string | `""` | Vault mode: the bucket is in another account and encrypts by default with SSE-KMS by this key (S3 Bucket Key on). Set both or neither; the region is `global.region`. The policies drop the `AES256` condition, limit `s3:ListBucket` with `StringLikeIfExists`, and add `Kms1Archive` / `Kms1Restore` on the key by alias, through S3, for this bucket. The `ObjectStore` must then send no encryption (`backup.encryption: ""`). See [backup-access.md](backup-access.md#a-vault-bucket-with-its-own-kms-key-bucketkms). |
 | `clusters[].name`, `.namespace` | string | required | The CNPG cluster; the name is unique. |
 | `clusters[].prefix` | string | `<namespace>/<name>/` | Must end in `/`, unique. |
 | `clusters[].archive.serviceAccount` | string | cluster name | ServiceAccount bound to the archive role. |
