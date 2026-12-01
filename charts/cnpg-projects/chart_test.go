@@ -282,3 +282,37 @@ func TestIdentityCheckExpectAccount(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, string(out), "expectAccount")
 }
+
+// TestEmptyEncryptionSurvivesTheDefaults: backup.encryption "" in a cluster
+// entry wins over the AES256 default it is laid over (mergeOverwrite), so the
+// ObjectStore sends no x-amz-server-side-encryption header. A vault bucket
+// that encrypts by default with SSE-KMS needs exactly that; the default
+// render keeps AES256.
+func TestEmptyEncryptionSurvivesTheDefaults(t *testing.T) {
+	const entry = `
+clusters:
+  - values:
+      clusterName: pg
+      namespace: app
+      profile: devel
+      bootstrap: {initdb: {database: app, owner: app_owner}}
+      backup: {enabled: true, bucketName: example-backups, serverName: pg-g1, schedule: ""%s}
+`
+
+	conf := func(extra string) map[string]any {
+		store := objects(t, ".", fmt.Sprintf(entry, extra))["ObjectStore/pg-objectstore"]
+		require.NotNil(t, store)
+
+		return store["spec"].(map[string]any)["configuration"].(map[string]any)
+	}
+
+	def := conf("")
+	assert.Equal(t, "AES256", def["data"].(map[string]any)["encryption"])
+	assert.Equal(t, "AES256", def["wal"].(map[string]any)["encryption"])
+
+	for _, extra := range []string{`, encryption: ""`, `, encryption: null`} {
+		c := conf(extra)
+		assert.NotContains(t, c["data"], "encryption", extra)
+		assert.NotContains(t, c["wal"], "encryption", extra)
+	}
+}
