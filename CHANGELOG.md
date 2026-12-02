@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## v2.45.0
+
+- **Added (chart `cnpg-backup-access`, Go package `backupstore`): a vault mode for a bucket in another account that encrypts by default with SSE-KMS by a dedicated key (S3 Bucket Key on).** `bucket.kms.keyAlias` and `bucket.kms.accountID` (both or neither; `TenantRolePolicyArgs.VaultKey` in Go) drop the `AES256` condition on `s3:PutObject`, limit `s3:ListBucket` with `StringLikeIfExists` on the cluster's prefix (so HeadBucket still passes), and add `Kms1Archive` (`kms:GenerateDataKey*`, `kms:Decrypt`) / `Kms1Restore` (`kms:Decrypt`) on the key by alias, through S3, for this bucket only. A half-set `bucket.kms`, an `alias/aws/...` alias or a non-12-digit account is refused. Set the cluster's `backup.encryption: ""` with it, so barman sends no SSE header and the bucket's default key applies. **No default change:** without `bucket.kms` every render and policy is byte for byte what it was.
+
 ## v2.44.0
 
 - **Fixed (pgclient):** on pgx 5.13 or later a pgclient connection sent no client certificate, so certificate auth failed with "connection requires a valid client certificate" (SQLSTATE 28000). pgx 5.13 keeps a file-backed certificate in a loader tied to the parsed TLS configuration, and pgclient's `BeforeConnect` hands each new connection a freshly parsed one. pgclient now reads `tls.crt` and `tls.key` at each TLS handshake (`GetClientCertificate`). The certificate is sent on any pgx version and whatever acceptable-CA list the server names, and a renewed Secret is used by the next connection. pgx moves to 5.13.0. **Consumers on pgx 5.13+ need this release;** until they take it, hold pgx below 5.13. New test `TestClientCertificateSurvivesBeforeConnect` (fails before the fix). Because the certificate is now always sent, a certificate from the wrong authority is refused by the server with a TLS alert ("remote error: tls: unknown certificate authority") instead of PostgreSQL 28000; `IsRetryable` treats such a server alert as final, so it is not retried.
