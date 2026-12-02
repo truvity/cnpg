@@ -9,7 +9,11 @@ names the key. Every rule has a fixture under tests/invalid/cnpg-backup-access/.
 {{- if not $g.accountID }}{{ fail "global.accountID is required: the source account the Roles live in" }}{{ end }}
 {{- if not $g.eksClusterName }}{{ fail "global.eksClusterName is required: the EKS cluster of the Pod Identity associations" }}{{ end }}
 {{- if not $g.region }}{{ fail "global.region is required: the region of the EKS cluster, for the aws:SourceArn the trust policy pins" }}{{ end }}
-{{- if not $g.rolePrefix }}{{ fail "global.rolePrefix is required: Role names are <rolePrefix>-<cluster>-archive|restore" }}{{ end }}
+{{- /* rolePrefix names the default Roles; a release whose every cluster sets
+roleNames.defaultRoles: false renders none and needs none. */}}
+{{- $anyDefault := false }}
+{{- range $c := .Values.clusters }}{{ if include "cnpg-backup-access.defaultRoles" $c }}{{ $anyDefault = true }}{{ end }}{{ end }}
+{{- if and $anyDefault (not $g.rolePrefix) }}{{ fail "global.rolePrefix is required: Role names are <rolePrefix>-<cluster>-archive|restore" }}{{ end }}
 {{- /* bucket.kms: both fields or neither. An alias without the account would
 admit a key of that alias in any account; an account without the alias, any
 of its keys. */}}
@@ -38,11 +42,14 @@ of its keys. */}}
 {{- fail (printf "clusters[%d] (%s): prefix %q is already used by cluster %q" $i $c.name $prefix (get $prefixes $prefix)) }}
 {{- end }}
 {{- $_ := set $prefixes $prefix $c.name }}
+{{- $defaults := include "cnpg-backup-access.defaultRoles" $c }}
 {{- range $p := list "archive" "restore" }}
+{{- if $defaults }}
 {{- $rn := printf "%s-%s-%s" $g.rolePrefix $c.name $p }}
 {{- if gt (len $rn) 64 }}{{ fail (printf "clusters[%d] (%s): the IAM role name %q is %d characters, the limit is 64" $i $c.name $rn (len $rn)) }}{{ end }}
 {{- if hasKey $roleNames $rn }}{{ fail (printf "clusters[%d] (%s): the role name %q is already used by %s" $i $c.name $rn (get $roleNames $rn)) }}{{ end }}
 {{- $_ := set $roleNames $rn (printf "clusters[%d] (%s)" $i $c.name) }}
+{{- end }}
 {{- end }}
 {{- /* roleNames: additional roles under explicit names. Each must be new (not a
 default, not another cluster's), the restore one needs restore switched on, and
@@ -60,6 +67,13 @@ bindExplicit needs at least one explicit name to move the association to. */}}
 {{- end }}
 {{- end }}
 {{- if and (get $rnm "bindExplicit") (not $anyExplicit) }}{{ fail (printf "clusters[%d] (%s): roleNames.bindExplicit is true but no explicit role name is set" $i $c.name) }}{{ end }}
+{{- /* defaultRoles: false renders the explicit Roles alone, so every purpose
+must have one and the associations must be on them. */}}
+{{- if not $defaults }}
+{{- if not (get $rnm "archive") }}{{ fail (printf "clusters[%d] (%s): roleNames.defaultRoles is false but roleNames.archive is not set" $i $c.name) }}{{ end }}
+{{- if and (include "cnpg-backup-access.restoreOn" $c) (not (get $rnm "restore")) }}{{ fail (printf "clusters[%d] (%s): roleNames.defaultRoles is false but roleNames.restore is not set (or set restore.enabled: false)" $i $c.name) }}{{ end }}
+{{- if not (get $rnm "bindExplicit") }}{{ fail (printf "clusters[%d] (%s): roleNames.defaultRoles is false but roleNames.bindExplicit is not true" $i $c.name) }}{{ end }}
+{{- end }}
 {{- /* One ServiceAccount binds to at most one role per (namespace, name). */}}
 {{- $asa := include "cnpg-backup-access.archiveSA" $c }}
 {{- $akey := printf "%s/%s" $c.namespace $asa }}

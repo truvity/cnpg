@@ -13,6 +13,13 @@
 {{- if or (not .restore) (not (hasKey .restore "enabled")) .restore.enabled -}}true{{- end -}}
 {{- end -}}
 
+{{/* The default <rolePrefix>-<cluster>-archive|restore Roles are rendered
+unless the entry says roleNames.defaultRoles: false (a cluster born on its
+explicit names only). */}}
+{{- define "cnpg-backup-access.defaultRoles" -}}
+{{- if or (not .roleNames) (not (hasKey .roleNames "defaultRoles")) .roleNames.defaultRoles -}}true{{- end -}}
+{{- end -}}
+
 {{- define "cnpg-backup-access.restoreSA" -}}
 {{- if and .restore .restore.serviceAccount -}}{{ .restore.serviceAccount }}{{- else -}}{{ printf "%s-restore" .name }}{{- end -}}
 {{- end -}}

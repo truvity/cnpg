@@ -18,7 +18,7 @@
         "partition": { "type": "string", "enum": ["aws", "aws-cn", "aws-us-gov"] },
         "region": { "type": "string", "description": "The EKS cluster's region (aws:SourceArn, services.k8s.aws/region). Required once a cluster is listed." },
         "eksClusterName": { "type": "string", "description": "Required once a cluster is listed." },
-        "rolePrefix": { "type": "string", "pattern": "^([A-Za-z0-9+=,.@_-]+)?$", "description": "Required once a cluster is listed." },
+        "rolePrefix": { "type": "string", "pattern": "^([A-Za-z0-9+=,.@_-]+)?$", "description": "Required once a cluster that renders default roles is listed (every cluster unless roleNames.defaultRoles: false)." },
         "permissionsBoundaryARN": { "type": "string" },
         "objectNamespace": { "type": "string" },
         "useRoleRef": { "type": "boolean" },
@@ -55,11 +55,12 @@
           "roleNames": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Explicit names for ADDITIONAL roles of this cluster, rendered beside the default <rolePrefix>-<name>-archive|restore ones (same trust, policy and ServiceAccount binding), so two name shapes of one tenant role coexist from one release.",
+            "description": "Explicit names for ADDITIONAL roles of this cluster, rendered beside the default <rolePrefix>-<name>-archive|restore ones (same trust, policy and ServiceAccount binding), so two name shapes of one tenant role coexist from one release. With defaultRoles: false they are the only roles.",
             "properties": {
               "archive": { "$ref": "#/definitions/roleName" },
               "restore": { "$ref": "#/definitions/roleName" },
-              "bindExplicit": { "type": "boolean", "description": "Default false: the PodIdentityAssociation of the ServiceAccount stays on the default role (EKS allows one per cluster, namespace and ServiceAccount). true moves it to the explicit role of the same purpose; the default role is then rendered without an association." }
+              "bindExplicit": { "type": "boolean", "description": "Default false: the PodIdentityAssociation of the ServiceAccount stays on the default role (EKS allows one per cluster, namespace and ServiceAccount). true moves it to the explicit role of the same purpose; the default role is then rendered without an association." },
+              "defaultRoles": { "type": "boolean", "description": "Default true. false renders NO default <rolePrefix>-<name>-archive|restore role: only the explicit roles, for a cluster born on its explicit names. Requires roleNames.archive, roleNames.restore when restore is on, and bindExplicit: true." }
             }
           },
           "archive": {

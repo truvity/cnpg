@@ -529,3 +529,99 @@ clusters: [{name: pg, namespace: ns}]
 		render(t, head+"bucket: {name: "+bucket+"}\n"),
 		render(t, head+"bucket: {name: "+bucket+`, kms: {keyAlias: "", accountID: ""}}`+"\n"))
 }
+
+// TestDefaultRolesOffRendersOnlyTheExplicitRoles: roleNames.defaultRoles:
+// false renders no <rolePrefix>-<cluster>-* Role, binds the associations to
+// the explicit Roles, and gives them the library's policy and the trust of the
+// purpose's ServiceAccount. archive.association: false still drops the
+// archive association alone.
+func TestDefaultRolesOffRendersOnlyTheExplicitRoles(t *testing.T) {
+	for _, tc := range []struct {
+		archive string
+		assocs  map[string]string
+	}{
+		{"", map[string]string{"x.pg-archive": "ns/app", "x.pg-restore": "ns/app-restore"}},
+		{", archive: {association: false}", map[string]string{"x.pg-restore": "ns/app-restore"}},
+	} {
+		objs := render(t, `
+global: {accountID: "`+account+`", eksClusterName: example-eks, region: eu-west-1, rolePrefix: example}
+bucket: {name: `+bucket+`}
+clusters:
+  - {name: app, namespace: ns`+tc.archive+`, roleNames: {archive: x.pg-archive, restore: x.pg-restore, bindExplicit: true, defaultRoles: false}}
+`)
+
+		roles := map[string]map[string]any{}
+		assocs := map[string]string{}
+
+		for _, o := range objs {
+			switch o["kind"] {
+			case "Role":
+				roles[name(o)] = o
+			case "PodIdentityAssociation":
+				s := spec(o)
+				assocs[name(o)] = s["namespace"].(string) + "/" + s["serviceAccount"].(string)
+
+				assert.Equal(t, "arn:aws:iam::"+account+":role/"+name(o), s["roleARN"])
+			}
+		}
+
+		require.Len(t, roles, 2, tc.archive)
+		assert.Equal(t, tc.assocs, assocs, tc.archive)
+
+		for r, purpose := range map[string]backupstore.Purpose{"x.pg-archive": backupstore.PurposeArchive, "x.pg-restore": backupstore.PurposeRestore} {
+			require.Contains(t, roles, r)
+
+			expected, err := backupstore.TenantRolePolicy(backupstore.TenantRolePolicyArgs{
+				BucketARN: "arn:aws:s3:::" + bucket, Encryption: backupstore.EncryptionSSES3, SingleProject: true,
+				Tenants: []backupstore.Tenant{{RoleARN: "arn:aws:iam::" + account + ":role/" + r, Prefix: "ns/app/", Purpose: purpose}},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, expected, spec(roles[r])["inlinePolicies"].(map[string]any)["cnpg-backup-"+string(purpose)])
+
+			sa := "app"
+			if purpose == backupstore.PurposeRestore {
+				sa = "app-restore"
+			}
+
+			assert.Contains(t, spec(roles[r])["assumeRolePolicyDocument"], `"aws:RequestTag/kubernetes-service-account":"`+sa+`"`)
+		}
+	}
+}
+
+// TestDefaultRolesTrueIsTheDefault: defaultRoles: true renders what an entry
+// without it renders.
+func TestDefaultRolesTrueIsTheDefault(t *testing.T) {
+	const values = `
+global: {accountID: "` + account + `", eksClusterName: example-eks, region: eu-west-1, rolePrefix: example}
+bucket: {name: ` + bucket + `}
+clusters:
+  - {name: app, namespace: ns, roleNames: {archive: x.pg-archive, bindExplicit: true%s}}
+`
+
+	assert.Equal(t, render(t, fmt.Sprintf(values, "")), render(t, fmt.Sprintf(values, ", defaultRoles: true")))
+}
+
+// TestDefaultRolesOffWithoutRestoreOrPrefix: with restore off only the archive
+// name is needed; a release whose clusters all drop the defaults needs no
+// rolePrefix; and an explicit name may take the form a default would have,
+// since that default is not rendered.
+func TestDefaultRolesOffWithoutRestoreOrPrefix(t *testing.T) {
+	objs := render(t, `
+global: {accountID: "`+account+`", eksClusterName: example-eks, region: eu-west-1}
+bucket: {name: `+bucket+`}
+clusters:
+  - {name: a, namespace: ns, restore: {enabled: false}, roleNames: {archive: x.pg-archive, bindExplicit: true, defaultRoles: false}}
+  - {name: b, namespace: ns, roleNames: {archive: example-b-archive, restore: example-b-restore, bindExplicit: true, defaultRoles: false}}
+`)
+
+	got := map[string]bool{}
+	for _, o := range objs {
+		got[fmt.Sprintf("%v/%s", o["kind"], name(o))] = true
+	}
+
+	assert.Equal(t, map[string]bool{
+		"Role/x.pg-archive": true, "PodIdentityAssociation/x.pg-archive": true,
+		"Role/example-b-archive": true, "PodIdentityAssociation/example-b-archive": true,
+		"Role/example-b-restore": true, "PodIdentityAssociation/example-b-restore": true,
+	}, got)
+}
