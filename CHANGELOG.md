@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## v2.46.0
+
+- **Added (chart `cnpg-backup-access`): `clusters[].roleNames.defaultRoles: false` renders only the explicit roles, for a cluster born on its explicit names.** No `<rolePrefix>-<cluster>-archive|restore` Role is rendered. The entry must set `roleNames.archive`, `roleNames.restore` (when restore is on) and `bindExplicit: true`, and the associations bind the explicit roles. `archive.association: false` still renders the archive role alone, so the roles can be made before the cluster exists. `global.rolePrefix` is required only while some cluster renders default roles. **No default change:** without the key, every render is byte for byte what it was.
+
 ## v2.45.0
 
 - **Added (chart `cnpg-backup-access`, Go package `backupstore`): a vault mode for a bucket in another account that encrypts by default with SSE-KMS by a dedicated key (S3 Bucket Key on).** `bucket.kms.keyAlias` and `bucket.kms.accountID` (both or neither; `TenantRolePolicyArgs.VaultKey` in Go) drop the `AES256` condition on `s3:PutObject`, limit `s3:ListBucket` with `StringLikeIfExists` on the cluster's prefix (so HeadBucket still passes), and add `Kms1Archive` (`kms:GenerateDataKey*`, `kms:Decrypt`) / `Kms1Restore` (`kms:Decrypt`) on the key by alias, through S3, for this bucket only. A half-set `bucket.kms`, an `alias/aws/...` alias or a non-12-digit account is refused. Set the cluster's `backup.encryption: ""` with it, so barman sends no SSE header and the bucket's default key applies. **No default change:** without `bucket.kms` every render and policy is byte for byte what it was.
