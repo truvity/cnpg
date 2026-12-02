@@ -6,7 +6,7 @@ upgrade is expected to clear.
 
 ## v2.46.1
 
-- Dependency updates.
+- **Changed (chart `cnpg-cluster`, and `cnpg-projects` by generation): the stuck-reload guard churns fewer pods.** `guards.stuckReload.schedule` defaults to `*/5 * * * *` (was `*/3 * * * *`) and must be a 5-field cron string (macros and `CRON_TZ=` are refused at render time). The CronJob keeps no successful Job and one failed Job (were 1 and 3), and a finished Job is deleted 120 s after it ends (`ttlSecondsAfterFinished`). A stuck Cluster is now reloaded within `stuckFor` plus 5 minutes. Set `schedule` to keep the old cadence.
 
 ## v2.46.0
 
