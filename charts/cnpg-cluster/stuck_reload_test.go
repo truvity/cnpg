@@ -104,15 +104,16 @@ func TestStuckReload_CronJob(t *testing.T) {
 
 	cj := find(docs, "CronJob", "app-pg-stuck-reload")
 	spec := cj["spec"].(map[string]any)
-	assert.Equal(t, "*/3 * * * *", spec["schedule"])
+	assert.Equal(t, "*/5 * * * *", spec["schedule"])
 	assert.Equal(t, "Forbid", spec["concurrencyPolicy"])
 	assert.EqualValues(t, 120, spec["startingDeadlineSeconds"])
-	assert.EqualValues(t, 1, spec["successfulJobsHistoryLimit"])
-	assert.EqualValues(t, 3, spec["failedJobsHistoryLimit"])
+	assert.EqualValues(t, 0, spec["successfulJobsHistoryLimit"])
+	assert.EqualValues(t, 1, spec["failedJobsHistoryLimit"])
 
 	job := spec["jobTemplate"].(map[string]any)["spec"].(map[string]any)
 	assert.EqualValues(t, 0, job["backoffLimit"])
 	assert.EqualValues(t, 120, job["activeDeadlineSeconds"])
+	assert.EqualValues(t, 120, job["ttlSecondsAfterFinished"])
 
 	pod := job["template"].(map[string]any)["spec"].(map[string]any)
 	assert.Equal(t, "app-pg-stuck-reload", pod["serviceAccountName"])
@@ -155,6 +156,34 @@ func TestStuckReload_Overrides(t *testing.T) {
 	assert.Equal(t, []any{"guard", "stuck-reload", "--namespace=app", "--cluster=app-pg", "--stuck-for=15m", "--phases=Switchover in progress"}, c["args"])
 }
 
+// TestStuckReload_Schedule: the default is every five minutes, and a set
+// 5-field cron string renders as given.
+func TestStuckReload_Schedule(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  any
+		want string
+	}{
+		"default":      {nil, "*/5 * * * *"},
+		"every-10-min": {"*/10 * * * *", "*/10 * * * *"},
+		"lists-ranges": {"0,30 8-18 * * 1-5", "0,30 8-18 * * 1-5"},
+		"names":        {"15 3 1 jan,jul MON-FRI", "15 3 1 jan,jul MON-FRI"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := map[string]any{"enabled": true}
+			if tc.set != nil {
+				g["schedule"] = tc.set
+			}
+
+			docs, err := renderDocs(t, stuckReloadValues(g))
+			require.NoError(t, err)
+
+			cj := find(docs, "CronJob", "app-pg-stuck-reload")
+			require.NotNil(t, cj)
+			assert.Equal(t, tc.want, cj["spec"].(map[string]any)["schedule"])
+		})
+	}
+}
+
 // TestStuckReload_Schema: bad values are refused at render time.
 func TestStuckReload_Schema(t *testing.T) {
 	for name, g := range map[string]map[string]any{
@@ -163,6 +192,12 @@ func TestStuckReload_Schema(t *testing.T) {
 		"empty phases": {"enabled": true, "phases": []any{}},
 		"comma phase":  {"enabled": true, "phases": []any{"a,b"}},
 		"short":        {"enabled": true, "activeDeadlineSeconds": 5},
+		"empty cron":   {"enabled": true, "schedule": ""},
+		"4 fields":     {"enabled": true, "schedule": "*/5 * * *"},
+		"6 fields":     {"enabled": true, "schedule": "0 */5 * * * *"},
+		"macro":        {"enabled": true, "schedule": "@hourly"},
+		"timezone":     {"enabled": true, "schedule": "CRON_TZ=UTC */5 * * * *"},
+		"not cron":     {"enabled": true, "schedule": "every 5 minutes please"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := renderDocs(t, stuckReloadValues(g))

@@ -73,11 +73,14 @@ metadata:
   labels:
     {{- toYaml $labels | nindent 4 }}
 spec:
-  schedule: {{ $v.schedule | default "*/3 * * * *" | quote }}
+  schedule: {{ $v.schedule | default "*/5 * * * *" | quote }}
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 120
-  successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
+  {{- /* Every run is a Job and a pod, and those pods' IPs churn on a busy
+  node. A successful Job is not kept; one failed Job is kept for its logs,
+  and ttlSecondsAfterFinished removes any finished Job 120 s after it ends. */}}
+  successfulJobsHistoryLimit: 0
+  failedJobsHistoryLimit: 1
   jobTemplate:
     metadata:
       labels:
@@ -86,6 +89,7 @@ spec:
       # A failed run (exit 2: the API or an exec failed) is retried by the
       # next scheduled run, not by the Job.
       backoffLimit: 0
+      ttlSecondsAfterFinished: 120
       activeDeadlineSeconds: {{ $v.activeDeadlineSeconds | default 120 | int }}
       template:
         metadata:

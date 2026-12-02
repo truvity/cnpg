@@ -316,3 +316,34 @@ clusters:
 		assert.NotContains(t, c["wal"], "encryption", extra)
 	}
 }
+
+// TestStuckReloadScheduleThroughTheDefaults: a cluster entry that turns the
+// stuck-reload guard on without a schedule gets the cnpg-cluster default,
+// every five minutes, with no finished Job kept past its TTL; a set
+// schedule wins over the default.
+func TestStuckReloadScheduleThroughTheDefaults(t *testing.T) {
+	const entry = `
+clusters:
+  - values:
+      clusterName: pg
+      namespace: app
+      profile: devel
+      bootstrap: {initdb: {database: app, owner: app_owner}}
+      guards: {stuckReload: {enabled: true%s}}
+`
+
+	spec := func(extra string) map[string]any {
+		cj := objects(t, ".", fmt.Sprintf(entry, extra))["CronJob/pg-stuck-reload"]
+		require.NotNil(t, cj)
+
+		return cj["spec"].(map[string]any)
+	}
+
+	def := spec("")
+	assert.Equal(t, "*/5 * * * *", def["schedule"])
+	assert.EqualValues(t, 0, def["successfulJobsHistoryLimit"])
+	assert.EqualValues(t, 1, def["failedJobsHistoryLimit"])
+	assert.EqualValues(t, 120, def["jobTemplate"].(map[string]any)["spec"].(map[string]any)["ttlSecondsAfterFinished"])
+
+	assert.Equal(t, "*/15 * * * *", spec(`, schedule: "*/15 * * * *"`)["schedule"])
+}

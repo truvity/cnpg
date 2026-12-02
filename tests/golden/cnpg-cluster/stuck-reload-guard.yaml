@@ -78,8 +78,8 @@ spec:
   schedule: "*/5 * * * *"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 120
-  successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
+  successfulJobsHistoryLimit: 0
+  failedJobsHistoryLimit: 1
   jobTemplate:
     metadata:
       labels:
@@ -90,6 +90,7 @@ spec:
       # A failed run (exit 2: the API or an exec failed) is retried by the
       # next scheduled run, not by the Job.
       backoffLimit: 0
+      ttlSecondsAfterFinished: 120
       activeDeadlineSeconds: 90
       template:
         metadata:
