@@ -295,7 +295,9 @@ guards:
   # RoleBinding, in the cluster's namespace.
   stuckReload:
     enabled: false
-    schedule: "*/3 * * * *"
+    # A 5-field cron string. Every run is a Job and a pod, which a finished
+    # run removes after 120 s; a lower cadence means less pod churn.
+    schedule: "*/5 * * * *"
     # Ready must have been not-True for at least this long (a Go duration).
     stuckFor: 5m
     # status.phase values that count as stuck.

@@ -1,6 +1,7 @@
 # The opt-in stuck-reload guard (cloudnative-pg#11627): a CronJob with its
-# own ServiceAccount, Role and RoleBinding, with a non-default schedule,
-# window, phase list and an image pinned by digest.
+# own ServiceAccount, Role and RoleBinding, with the schedule spelled out
+# (the default, */5), a non-default window, phase list and an image pinned
+# by digest.
 clusterName: pg
 namespace: app
 profile: prod
