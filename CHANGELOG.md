@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## v2.46.1
+
+- Dependency updates.
+
 ## v2.46.0
 
 - **Added (chart `cnpg-backup-access`): `clusters[].roleNames.defaultRoles: false` renders only the explicit roles, for a cluster born on its explicit names.** No `<rolePrefix>-<cluster>-archive|restore` Role is rendered. The entry must set `roleNames.archive`, `roleNames.restore` (when restore is on) and `bindExplicit: true`, and the associations bind the explicit roles. `archive.association: false` still renders the archive role alone, so the roles can be made before the cluster exists. `global.rolePrefix` is required only while some cluster renders default roles. **No default change:** without the key, every render is byte for byte what it was.
