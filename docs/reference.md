@@ -125,7 +125,7 @@ Nothing renders until `clusters` is listed.
 | `global.partition` | string | `aws` | `aws`, `aws-cn` or `aws-us-gov`. |
 | `global.region` | string | required | EKS cluster region: pins `aws:SourceArn` in the trust policy and sets `services.k8s.aws/region`. |
 | `global.eksClusterName` | string | required | `clusterName` of every association. |
-| `global.rolePrefix` | string | required | Role names are `<rolePrefix>-<cluster>-archive` and `-restore`. |
+| `global.rolePrefix` | string | required | Role names are `<rolePrefix>-<cluster>-archive` and `-restore`. Not required when every cluster sets `roleNames.defaultRoles: false`. |
 | `global.permissionsBoundaryARN` | string | `""` | Permissions boundary of every Role. |
 | `global.objectNamespace` | string | release namespace | Namespace of the ACK objects. |
 | `global.useRoleRef` | bool | `false` | `roleRef` instead of the computed `roleARN`. |
@@ -136,6 +136,9 @@ Nothing renders until `clusters` is listed.
 | `clusters[].prefix` | string | `<namespace>/<name>/` | Must end in `/`, unique. |
 | `clusters[].archive.serviceAccount` | string | cluster name | ServiceAccount bound to the archive role. |
 | `clusters[].archive.association` | bool | `true` | `false` renders the archive `Role` but no archive `PodIdentityAssociation`, for the cutover period in which the ServiceAccount is still bound to a legacy role (EKS allows one association per cluster, namespace and ServiceAccount). Set it back to `true` at the cutover. See [moving-to-a-new-backup-bucket.md](moving-to-a-new-backup-bucket.md). |
+| `clusters[].roleNames.archive`, `.restore` | string | `""` | Additional Roles under these explicit names, beside the default ones (same trust, policy and ServiceAccount). See [backup-access.md](backup-access.md#two-name-shapes-during-an-overlap-rolenames). |
+| `clusters[].roleNames.bindExplicit` | bool | `false` | Bind the associations to the explicit Roles instead of the default ones. |
+| `clusters[].roleNames.defaultRoles` | bool | `true` | `false` renders no default-named Role, only the explicit ones; requires `roleNames.archive`, `roleNames.restore` when restore is on, and `bindExplicit: true`. See [backup-access.md](backup-access.md#explicit-names-only-rolenamesdefaultroles-false). |
 | `clusters[].restore.enabled` | bool | `true` | Render the restore role and association. |
 | `clusters[].restore.serviceAccount` | string | `<name>-restore` | ServiceAccount bound to the restore role. |
 | `clusters[].restore.namespace` | string | cluster namespace | Namespace of the restore ServiceAccount. The `cnpg-restore-drill` release namespace and the empty-bootstrap guard's namespace must both be this one ([restore-drill.md](restore-drill.md#identity)). |

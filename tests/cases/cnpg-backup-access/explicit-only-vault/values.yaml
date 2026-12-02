@@ -1,0 +1,26 @@
+# A cluster born on its explicit names (roleNames.defaultRoles: false): no
+# default-named Role at all. Here with a vault bucket (bucket.kms), the
+# archive Role made before the cluster exists (archive.association: false),
+# and the restore ServiceAccount not rendered.
+global:
+  accountID: "123456789012"
+  region: eu-west-1
+  eksClusterName: example-eks
+  rolePrefix: example
+bucket:
+  name: example-vault-backup
+  kms:
+    keyAlias: alias/vault/prod/example-pg
+    accountID: "111111111111"
+clusters:
+  - name: example-pg
+    namespace: example
+    archive:
+      association: false
+    restore:
+      createServiceAccount: false
+    roleNames:
+      archive: prod-acme-shop-eu.pg-archive
+      restore: prod-acme-shop-eu.pg-restore
+      bindExplicit: true
+      defaultRoles: false

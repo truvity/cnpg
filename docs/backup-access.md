@@ -25,7 +25,7 @@ global:
   partition: aws
   region: <region>                      # required: EKS cluster region (aws:SourceArn); also services.k8s.aws/region
   eksClusterName: <eks-cluster>         # required
-  rolePrefix: <prefix>                  # required: Role names <prefix>-<cluster>-archive|restore
+  rolePrefix: <prefix>                  # required (unless every cluster sets roleNames.defaultRoles: false): Role names <prefix>-<cluster>-archive|restore
   permissionsBoundaryARN: ""            # optional
   objectNamespace: ""                   # where the ACK objects live (default: the release namespace)
   useRoleRef: false                     # association by roleRef instead of the computed roleARN
@@ -47,6 +47,7 @@ clusters:
       archive: <name>                   # e.g. prod-acme-shop-eu.pg-archive (lower case, digits, - and ., at most 64)
       restore: <name>                   # needs restore on
       bindExplicit: false               # true: the associations move to the explicit roles
+      defaultRoles: true                # false: NO default-named Role, the explicit ones only (see below)
     restore:
       enabled: true                     # default
       serviceAccount: <cluster>-restore # default
@@ -89,6 +90,37 @@ The render is refused for an explicit name that is over 64 characters, is not
 lower case letters, digits, `-` and `.`, repeats a default name or another
 cluster's, is set for restore while `restore.enabled: false`, or for
 `bindExplicit` without any explicit name.
+
+## Explicit names only: `roleNames.defaultRoles: false`
+
+A cluster born on the explicit names never needs the default ones. With
+`roleNames.defaultRoles: false` the entry renders **no**
+`<rolePrefix>-<cluster>-archive|restore` Role: the explicit Role is the only
+Role of its purpose, with the same trust and policy a default Role would have,
+and the associations bind it. The entry must set `roleNames.archive`,
+`roleNames.restore` when restore is on, and `roleNames.bindExplicit: true`;
+the render is refused otherwise. `archive.association: false` still renders the
+archive Role without its association, so the roles can be made before the
+cluster and its namespace exist. `global.rolePrefix` is required only while
+some cluster renders default Roles. The default is `true`: without the key the
+render is exactly as before.
+
+```yaml
+clusters:
+  - name: <cluster>
+    namespace: <namespace>
+    archive: {association: false}       # roles first; true once the cluster's ServiceAccount is due
+    roleNames:
+      archive: <env>-<vendor>-<project>-<customer>.pg-archive
+      restore: <env>-<vendor>-<project>-<customer>.pg-restore
+      bindExplicit: true
+      defaultRoles: false
+```
+
+Setting it on an entry that already rendered default Roles removes those Role
+objects from the release; what happens to the IAM roles then is the ACK
+controller's deletion policy, so move an existing cluster through
+`bindExplicit` first and drop the defaults only once nothing uses them.
 
 ## The trust policy
 

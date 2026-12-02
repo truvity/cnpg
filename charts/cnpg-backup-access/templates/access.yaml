@@ -30,7 +30,13 @@ roleNames.bindExplicit moves it to the explicit one. */}}
 {{- $explicit = get . $p | default "" }}
 {{- $bindExplicit = and (ne $explicit "") (default false .bindExplicit) }}
 {{- end }}
-{{- $roles := list (dict "name" $default "bind" (not $bindExplicit)) }}
+{{- /* roleNames.defaultRoles: false drops the default Role: the explicit one
+is the only Role of the purpose, and it is bound (_validate.tpl requires the
+name and bindExplicit). */}}
+{{- $roles := list }}
+{{- if include "cnpg-backup-access.defaultRoles" $c }}
+{{- $roles = append $roles (dict "name" $default "bind" (not $bindExplicit)) }}
+{{- end }}
 {{- if $explicit }}
 {{- $roles = append $roles (dict "name" $explicit "bind" $bindExplicit) }}
 {{- end }}
