@@ -1,6 +1,6 @@
-{{- /* One cnpg-cluster per entry. The templates are cnpg-cluster's own,
-carried here as named templates (hack/sync-cnpg-projects.sh); the entry's
-values are laid over that chart's defaults. */ -}}
+{{- /* One cnpg-cluster per entry, from cnpg-cluster's own template files
+(symlinked; see the note at the end); the entry's values are laid over that
+chart's defaults. */ -}}
 {{- $defaults := fromYaml (.Files.Get "files/cnpg-cluster-defaults.yaml") }}
 {{- $seen := dict }}
 {{- range $i, $c := .Values.clusters }}
@@ -13,6 +13,15 @@ values are laid over that chart's defaults. */ -}}
 {{- $ctx := dict "Values" $values "Capabilities" $.Capabilities "Release" $.Release "Chart" $.Chart }}
 {{- range $f := list "bootstrap-guard" "cluster" "databases" "metrics-networkpolicy" "objectstore-source" "objectstore" "on-demand-backup" "platform-networkpolicy" "podmonitor" "roles" "scheduled-backup" "server-tls" "stuck-reload" "trust" }}
 ---
-{{ include (printf "cnpg-projects.cluster.%s" $f) $ctx }}
+{{ include (printf "%s/_cluster-%s.yaml" $.Template.BasePath $f) $ctx | trimSuffix "\n" }}
 {{- end }}
 {{- end }}
+{{/* templates/_cluster-<name>.yaml and _cluster-helpers.tpl are symlinks to
+charts/cnpg-cluster/templates/, and files/cnpg-cluster-defaults.yaml to its
+values.yaml, so there is no copy to keep in step (helm package stores the
+files they point to). The leading underscore keeps Helm from rendering them
+on their own; each is included by its template name. trimSuffix drops the
+file's final newline, which a named template would not carry. The
+platform-*.yaml and _platform-helpers.tpl files are symlinks to
+cnpg-project-platform's, rendered with this chart's scheduledBackups and
+serverTLS values. */ -}}

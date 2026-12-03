@@ -23,8 +23,8 @@ ServiceAccount must exist before the sync that sets the mode: render it with
 or set `guards.emptyBootstrap.enabled: false` until it does.
 
 `cnpg-cluster` and `cnpg-projects` render the same `ObjectStore` and `Backup`
-for the same inputs: `cnpg-projects` carries the `cnpg-cluster` templates
-(`hack/sync-cnpg-projects.sh`), and its test renders every
+for the same inputs: `cnpg-projects` renders the `cnpg-cluster` template
+files themselves (symlinked into its `templates/`), and its test renders every
 `tests/cases/cnpg-cluster/` case through both charts and compares them.
 
 ## Why no `retentionPolicy`

@@ -3,8 +3,8 @@
 
 // Package chart_test holds cnpg-projects to its two promises: a cluster
 // entry renders exactly the objects the cnpg-cluster chart renders for the
-// same values (the templates are carried over by hack/sync-cnpg-projects.sh,
-// so this is the check that the carry is faithful), and the archive roles
+// same values (it renders cnpg-cluster's own template files, symlinked into
+// templates/, over that chart's own values.yaml), and the archive roles
 // have the trust and the permissions the platform has always minted.
 package chart_test
 
@@ -63,6 +63,38 @@ func TestClusterEntryIsWhatCnpgClusterRenders(t *testing.T) {
 
 			assert.Equal(t, objects(t, "../cnpg-cluster", string(raw)), objects(t, ".", string(wrapped)))
 		})
+	}
+}
+
+// TestTemplatesAreLinksNotCopies: every file this chart takes from
+// cnpg-cluster and cnpg-project-platform is a symlink to that file, so it
+// cannot drift; a new cnpg-cluster template without its link fails here.
+func TestTemplatesAreLinksNotCopies(t *testing.T) {
+	links := map[string]string{
+		"files/cnpg-cluster-defaults.yaml":         "../../cnpg-cluster/values.yaml",
+		"templates/_platform-helpers.tpl":          "../../cnpg-project-platform/templates/_helpers.tpl",
+		"templates/platform-scheduledbackups.yaml": "../../cnpg-project-platform/templates/scheduledbackups.yaml",
+		"templates/platform-servertls.yaml":        "../../cnpg-project-platform/templates/servertls.yaml",
+	}
+
+	src, err := os.ReadDir("../cnpg-cluster/templates")
+	require.NoError(t, err)
+	require.NotEmpty(t, src)
+
+	for _, e := range src {
+		link := "templates/_cluster-" + e.Name()
+		if e.Name() == "_helpers.tpl" {
+			link = "templates/_cluster-helpers.tpl"
+		}
+
+		links[link] = "../../cnpg-cluster/templates/" + e.Name()
+	}
+
+	for link, target := range links {
+		got, err := os.Readlink(link)
+		if assert.NoErrorf(t, err, "%s must be a symlink to %s", link, target) {
+			assert.Equal(t, target, got, link)
+		}
 	}
 }
 

@@ -118,8 +118,7 @@ charts:
         exit 1
       fi
     done
-    # cnpg-projects: carries cnpg-cluster's templates (generated), and the same checks.
-    hack/sync-cnpg-projects.sh check
+    # cnpg-projects: renders cnpg-cluster's own templates (symlinked), and the same checks.
     helm lint charts/cnpg-projects
     if helm template x charts/cnpg-projects --set bogusKey=1 >/dev/null 2>&1; then
       echo "cnpg-projects: an unknown key rendered" >&2

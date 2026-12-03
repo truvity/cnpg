@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## Unreleased
+
+- **Changed (chart `cnpg-projects`, internal): it renders its clusters from `cnpg-cluster`'s own template files and `values.yaml`, and its platform objects from `cnpg-project-platform`'s, through symlinks in the chart (the packaged chart stores the files they point to), instead of a copy kept in step by `hack/sync-cnpg-projects.sh`, which is gone along with its CI check.** Output unchanged: every golden and every `cnpg-cluster` case rendered through both charts is byte for byte what it was. Rendering the chart from a checkout logs one `found symbolic link` line per link on stderr; the published chart does not. New test `TestTemplatesAreLinksNotCopies`.
+
 ## v2.48.0
 
 - **Added (chart `cnpg-database`): `grants.serviceAccount`, so the grants Job can run as a ServiceAccount other than the namespace's `default`.** The Job needs no Kubernetes API and mounts no token, but an admission policy that refuses pods on a namespace's `default` ServiceAccount refused its pod, so the post-install/post-upgrade hook waited out `activeDeadlineSeconds` and the release failed. `grants.serviceAccount.create: true` renders a ServiceAccount with no permissions and `automountServiceAccountToken: false`, named `grants.serviceAccount.name` or `<clusterName>-<component>-<lane>-grants`, as a plain resource (it exists before the hook runs), and the Job runs as it. `grants.serviceAccount.name` alone runs the Job as that existing ServiceAccount and renders none. The schema refuses a name that is not a DNS label. **No default change:** unset, no `serviceAccountName` and no ServiceAccount are rendered, so every existing render is byte for byte what it was. New test `TestGrants_ServiceAccount`.
