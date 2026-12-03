@@ -27,6 +27,7 @@ type (
 			Instances         int            `json:"instances"`
 			EnablePDB         *bool          `json:"enablePDB"`
 			PrimaryLease      map[string]int `json:"primaryLease"`
+			SmartShutdown     *int           `json:"smartShutdownTimeout"`
 			InheritedMetadata *struct {
 				Annotations map[string]string `json:"annotations"`
 			} `json:"inheritedMetadata"`
@@ -146,6 +147,19 @@ func TestPrimaryLease_SlowByDefault(t *testing.T) {
 
 	custom := renderCluster(t, "profile=prod", "primaryLease.leaseDurationSeconds=30", "primaryLease.renewDeadlineSeconds=20", "primaryLease.retryPeriodSeconds=5")
 	assert.Equal(t, map[string]int{"leaseDurationSeconds": 30, "renewDeadlineSeconds": 20, "retryPeriodSeconds": 5}, custom.Spec.PrimaryLease)
+}
+
+// TestSmartShutdownTimeout_UnsetByDefault: no smartShutdownTimeout unless a
+// cluster sets one (the operator's 180 s applies), and a set value renders as
+// given, so an install can bound a switchover's time without a writer.
+func TestSmartShutdownTimeout_UnsetByDefault(t *testing.T) {
+	assert.Nil(t, renderCluster(t, "profile=devel").Spec.SmartShutdown, "unset renders none")
+	assert.Nil(t, renderCluster(t, "profile=prod").Spec.SmartShutdown, "unset renders none")
+
+	got := renderCluster(t, "profile=prod", "smartShutdownTimeout=15").Spec.SmartShutdown
+	if assert.NotNil(t, got) {
+		assert.Equal(t, 15, *got)
+	}
 }
 
 // TestHardSpread_OverridesProfile: scheduling.hardSpread forces the hard

@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## Unreleased
+
+- **Added (chart `cnpg-cluster`, and `cnpg-projects` by generation): `smartShutdownTimeout`, which bounds how long a switchover leaves a cluster without a writable primary.** It renders `spec.smartShutdownTimeout`: the seconds a stopping instance waits in PostgreSQL's smart shutdown for its client sessions before a fast shutdown ends them. During a switchover the old primary keeps the primary lease through that wait while the `-rw` Service already has no endpoint. With the operator's default of 180 s, a client holding an idle connection can leave the cluster without a writer for about three minutes. A value such as 15 ends those sessions sooner, and their pools reconnect to the new primary. **No default change:** unset (`null`), nothing is rendered and the operator's 180 s applies, so every existing render is byte for byte what it was. New test `TestSmartShutdownTimeout_UnsetByDefault`.
+
 ## v2.46.1
 
 - **Changed (chart `cnpg-cluster`, and `cnpg-projects` by generation): the stuck-reload guard churns fewer pods.** `guards.stuckReload.schedule` defaults to `*/5 * * * *` (was `*/3 * * * *`) and must be a 5-field cron string (macros and `CRON_TZ=` are refused at render time). The CronJob keeps no successful Job and one failed Job (were 1 and 3), and a finished Job is deleted 120 s after it ends (`ttlSecondsAfterFinished`). A stuck Cluster is now reloaded within `stuckFor` plus 5 minutes. Set `schedule` to keep the old cadence.

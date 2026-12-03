@@ -317,6 +317,11 @@
         "retryPeriodSeconds": { "type": "integer", "minimum": 1, "description": "Seconds between renewal attempts by the holder. Less than renewDeadlineSeconds." }
       }
     },
+    "smartShutdownTimeout": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "description": "Seconds a stopping instance waits in smart shutdown for client sessions before a fast shutdown (spec.smartShutdownTimeout). Bounds a switchover's time without a writable primary. null renders none and the operator's default (180) applies."
+    },
     "serverTLS": {
       "type": "object",
       "additionalProperties": false,
