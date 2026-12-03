@@ -403,6 +403,18 @@ primaryLease:
   renewDeadlineSeconds: 40
   retryPeriodSeconds: 15
 
+# ── Smart shutdown timeout ───────────────────────────────────────────
+# Seconds a stopping instance waits in PostgreSQL's smart shutdown for its
+# client sessions to end before it switches to a fast shutdown, which ends
+# them (spec.smartShutdownTimeout). During a switchover the old primary holds
+# the primary lease for this whole wait while the -rw Service already has no
+# endpoint, so it bounds the time a cluster has no writable primary: with the
+# operator's default of 180 a client that keeps an idle connection open costs
+# up to about three minutes without writes. A lower value (for example 15)
+# ends those sessions sooner; their pools reconnect to the new primary.
+# null renders no smartShutdownTimeout: the operator's default (180) applies.
+smartShutdownTimeout: null
+
 # ── Server certificate (optional) ────────────────────────────────────
 # By default the operator mints a self-signed CA per cluster and signs
 # the server certificate from it. Setting serverTLS.issuerRef.name makes

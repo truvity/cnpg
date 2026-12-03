@@ -66,6 +66,12 @@ spec:
     retryPeriodSeconds: {{ .retryPeriodSeconds }}
   {{- end }}
 
+  {{- with .Values.smartShutdownTimeout }}
+  # Bounds a switchover's time without a writable primary: the old primary
+  # waits this long for client sessions, holding the lease, before it ends them.
+  smartShutdownTimeout: {{ . }}
+  {{- end }}
+
   {{- $existing := include "cnpg-cluster.serverTLSExisting" . }}
   {{- if or (include "cnpg-cluster.serverTLSEnabled" .) $existing (include "cnpg-cluster.replicationEnabled" .) }}
   certificates:
