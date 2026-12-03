@@ -261,7 +261,7 @@ and [runbooks.md](runbooks.md#the-empty-bootstrap-guard-refused-a-sync) for a re
 | `guards.stuckReload.stuckFor` | duration | `5m` | How long `Ready` must have been not-`True`. |
 | `guards.stuckReload.phases` | []string | the three phases of the bug | `status.phase` values that count as stuck (no commas). |
 | `guards.stuckReload.image.*` | — | as `guards.emptyBootstrap.image.*` | The `cnpgctl` image; the tag defaults to the chart's `appVersion`, so chart and image release together. |
-| `guards.stuckReload.activeDeadlineSeconds` | int | `120` | A run not finished by then fails; the next schedule tick retries. |
+| `guards.stuckReload.activeDeadlineSeconds` | int | `240` | A run not finished by then fails; the next schedule tick retries. The deadline counts from Job start, so it covers the cnpgctl image pull on a node that has never pulled it (240 s, not 120, leaves room for that pull). |
 | `guards.stuckReload.resources` | object | `{}` | Empty = `10m`/`32Mi` requested, `64Mi` limit. |
 
 ### `databases`, `customers`, `roles` (project-declared)

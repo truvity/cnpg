@@ -112,7 +112,7 @@ func TestStuckReload_CronJob(t *testing.T) {
 
 	job := spec["jobTemplate"].(map[string]any)["spec"].(map[string]any)
 	assert.EqualValues(t, 0, job["backoffLimit"])
-	assert.EqualValues(t, 120, job["activeDeadlineSeconds"])
+	assert.EqualValues(t, 240, job["activeDeadlineSeconds"])
 	assert.EqualValues(t, 120, job["ttlSecondsAfterFinished"])
 
 	pod := job["template"].(map[string]any)["spec"].(map[string]any)
