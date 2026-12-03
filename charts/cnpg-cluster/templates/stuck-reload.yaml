@@ -90,7 +90,7 @@ spec:
       # next scheduled run, not by the Job.
       backoffLimit: 0
       ttlSecondsAfterFinished: 120
-      activeDeadlineSeconds: {{ $v.activeDeadlineSeconds | default 120 | int }}
+      activeDeadlineSeconds: {{ $v.activeDeadlineSeconds | default 240 | int }}
       template:
         metadata:
           labels:
