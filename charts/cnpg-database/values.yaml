@@ -73,6 +73,16 @@ grants:
     pullPolicy: IfNotPresent
   # Empty = 10m/32Mi requested, 64Mi limit.
   resources: {}
+  # The ServiceAccount the Job's pod runs as. The Job uses no Kubernetes API
+  # (no token is mounted); a name of its own only matters where an admission
+  # policy refuses pods on a namespace's `default` ServiceAccount.
+  # create: true renders a ServiceAccount (no token automount) named `name`,
+  # or <clusterName>-<component>-<lane>-grants when `name` is empty.
+  # create: false with a name runs the Job as that existing ServiceAccount.
+  # Both unset: no serviceAccountName, the namespace's default (as before).
+  serviceAccount:
+    create: false
+    name: ""
   # A NetworkPolicy giving the Job egress to the cluster's instances on
   # port and to DNS on 53, for namespaces that deny egress by default.
   # dnsTo: NetworkPolicy peers for DNS; empty = any destination, port 53

@@ -466,6 +466,19 @@
         },
         "resources": {
           "type": "object"
+        },
+        "serviceAccount": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The ServiceAccount the grants Job runs as: create renders one (named name, or <clusterName>-<component>-<lane>-grants); a name alone uses an existing one; neither leaves the namespace default.",
+          "properties": {
+            "create": { "type": "boolean" },
+            "name": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+            }
+          }
         }
       }
     }

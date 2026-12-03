@@ -27,6 +27,9 @@ chart's. Needs slot mode: the owner's credential is the slot's. */}}
 {{- $ref := printf "%s:%s" ($img.repository | default "ghcr.io/truvity/cnpg/cnpgctl") ($img.tag | default .Chart.AppVersion) }}
 {{- with $img.digest }}{{ $ref = printf "%s@%s" $ref . }}{{ end }}
 {{- $name := printf "%s-grants" $slot.stem }}
+{{- $sa := $g.serviceAccount | default dict }}
+{{- $saName := $sa.name | default "" }}
+{{- if and $sa.create (not $saName) }}{{ $saName = $name }}{{ end }}
 {{- /* The Job's name is also its pods' job-name label value, and the
 NetworkPolicy shares it: both must fit the 63 characters of a label value
 and a DNS label. Refused here, at render time, not at apply. */}}
@@ -53,6 +56,9 @@ spec:
         app.kubernetes.io/name: cnpg-database-grants
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      {{- with $saName }}
+      serviceAccountName: {{ . }}
+      {{- end }}
       automountServiceAccountToken: false
       restartPolicy: Never
       securityContext:
@@ -125,6 +131,22 @@ spec:
             secretName: {{ $ownerSecret }}
             defaultMode: 0400
         {{- end }}
+{{- if $sa.create }}
+---
+{{- /* The Job's own ServiceAccount (grants.serviceAccount.create). It holds
+no permissions and mounts no token: it exists so the Job's pod is not on the
+namespace's default ServiceAccount, which an admission policy may refuse. A
+plain resource, not a hook: it exists before the post-install Job runs. */}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $saName }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: cnpg-database-grants
+    app.kubernetes.io/instance: {{ .Release.Name }}
+automountServiceAccountToken: false
+{{- end }}
 {{- if not (eq ($g.networkPolicy | default dict).enabled false) }}
 ---
 {{- /* Egress for the Job in a namespace that denies by default: the

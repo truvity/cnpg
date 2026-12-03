@@ -453,6 +453,60 @@ func TestGrants_NetworkPolicy(t *testing.T) {
 	assert.Empty(t, byKind(objs, "NetworkPolicy"))
 }
 
+// TestGrants_ServiceAccount: unset leaves the Job on the namespace default
+// (no serviceAccountName, no ServiceAccount object); create renders a
+// token-less ServiceAccount named <stem>-grants (or name) and runs the Job as
+// it; a name alone uses that existing ServiceAccount and renders none.
+func TestGrants_ServiceAccount(t *testing.T) {
+	base := map[string]any{
+		"clusterName": "primary-pg",
+		"slot":        map[string]any{"component": "haven", "lane": "primary"},
+	}
+
+	jobSA := func(objs []map[string]any) any {
+		jobs := byKind(objs, "Job")
+		require.Len(t, jobs, 1)
+		spec := jobs[0]["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
+
+		return spec["serviceAccountName"]
+	}
+
+	objs, err := renderSlot(t, merged(base, map[string]any{"grants": map[string]any{"enabled": true}}))
+	require.NoError(t, err)
+	assert.Nil(t, jobSA(objs), "unset: the namespace default, as before")
+	assert.Empty(t, byKind(objs, "ServiceAccount"))
+
+	objs, err = renderSlot(t, merged(base, map[string]any{"grants": map[string]any{
+		"enabled": true, "serviceAccount": map[string]any{"create": true},
+	}}))
+	require.NoError(t, err)
+	assert.Equal(t, "primary-pg-haven-primary-grants", jobSA(objs))
+	sas := byKind(objs, "ServiceAccount")
+	require.Len(t, sas, 1)
+	assert.Equal(t, "primary-pg-haven-primary-grants", sas[0]["metadata"].(map[string]any)["name"])
+	assert.Equal(t, false, sas[0]["automountServiceAccountToken"])
+	assert.NotContains(t, sas[0]["metadata"], "annotations", "a plain resource, present before the post-install Job")
+
+	objs, err = renderSlot(t, merged(base, map[string]any{"grants": map[string]any{
+		"enabled": true, "serviceAccount": map[string]any{"create": true, "name": "db-grants"},
+	}}))
+	require.NoError(t, err)
+	assert.Equal(t, "db-grants", jobSA(objs))
+	assert.Equal(t, "db-grants", byKind(objs, "ServiceAccount")[0]["metadata"].(map[string]any)["name"])
+
+	objs, err = renderSlot(t, merged(base, map[string]any{"grants": map[string]any{
+		"enabled": true, "serviceAccount": map[string]any{"name": "existing"},
+	}}))
+	require.NoError(t, err)
+	assert.Equal(t, "existing", jobSA(objs))
+	assert.Empty(t, byKind(objs, "ServiceAccount"), "a name alone renders no ServiceAccount")
+
+	_, err = renderSlot(t, merged(base, map[string]any{"grants": map[string]any{
+		"enabled": true, "serviceAccount": map[string]any{"name": "Not_Valid"},
+	}}))
+	require.Error(t, err, "the schema refuses a name that is not a DNS label")
+}
+
 // TestGrants_NameOver63: the grants Job and NetworkPolicy share the name
 // <stem>-grants; at 63 characters it renders, at 64 the render is refused.
 func TestGrants_NameOver63(t *testing.T) {
