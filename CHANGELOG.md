@@ -6,7 +6,10 @@ upgrade is expected to clear.
 
 ## Unreleased
 
-- **Changed (chart `cnpg-projects`, internal): it renders its clusters from `cnpg-cluster`'s own template files and `values.yaml`, and its platform objects from `cnpg-project-platform`'s, through symlinks in the chart (the packaged chart stores the files they point to), instead of a copy kept in step by `hack/sync-cnpg-projects.sh`, which is gone along with its CI check.** Output unchanged: every golden and every `cnpg-cluster` case rendered through both charts is byte for byte what it was. Rendering the chart from a checkout logs one `found symbolic link` line per link on stderr; the published chart does not. New test `TestTemplatesAreLinksNotCopies`.
+- **Changed (chart `cnpg-projects`, internal): it renders its clusters from `cnpg-cluster`'s own template files and `values.yaml`, and its platform objects from `cnpg-project-platform`'s, through symlinks in the chart, instead of a copy kept in step by `hack/sync-cnpg-projects.sh`, which is gone along with its CI check.** Output unchanged: every golden and every `cnpg-cluster` case rendered through both charts is byte for byte what it was. New test `TestTemplatesAreLinksNotCopies`.
+  - The published `cnpg-projects` archive renames its internal files `templates/_cluster-*.tpl` to `templates/_cluster-*.yaml`, which now hold `cnpg-cluster`'s own template contents (the packaged chart stores the files the links point to). The rendered output is identical.
+  - Helm 4 logs one `level=INFO msg="found symbolic link in path..."` line per link on stderr when it renders the chart from a git checkout. The packaged chart logs nothing.
+  - Take `cnpg-projects` as the packaged OCI chart (`oci://ghcr.io/truvity/charts/cnpg-projects`). A consumer that reads it from a git path needs a checkout that preserves symlinks; every link stays inside the repository root.
 
 ## v2.48.0
 
