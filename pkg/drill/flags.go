@@ -65,7 +65,7 @@ func ParseArgs(args []string, stderr io.Writer) (*CLI, error) {
 	fs.Var(&sideEnv, "sidecar-env", "NAME=value for the barman-cloud sidecar (e.g. AWS_REGION), repeatable; static credentials are refused")
 	fs.BoolVar(&o.AllowStaticCredentials, "allow-static-credentials", false, "TEST ENDPOINTS ONLY: allow AWS credential variables in --sidecar-env (the drill then does not read with the restore identity)")
 	fs.Var(&dbs, "database", "a database expected in the restore, repeatable (default: from the source's Database objects and bootstrap)")
-	fs.Var(&minRows, "min-rows", "<db>=<n> (rows over all user tables) or <db>/<schema>.<table>=<n>, repeatable (default <db>=1)")
+	fs.Var(&minRows, "min-rows", "<db>=<n> (rows over all user tables; 0 also accepts a database with no user tables) or <db>/<schema>.<table>=<n>, repeatable (default <db>=1)")
 	fs.StringVar(&o.CountMode, "count", CountExact, "exact (count(*) of every user table: reads all the data) or estimate (reltuples)")
 	fs.DurationVar(&o.MaxRecoveryPointAge, "max-recovery-point-age", DefaultMaxRecoveryPointAge, "how old the recovered data may be")
 	fs.DurationVar(&o.StatementTimeout, "statement-timeout", DefaultStatementTimeout, "bound on each SQL statement")

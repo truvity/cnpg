@@ -153,7 +153,11 @@ func (d *driller) checkDatabase(ctx context.Context, prober Prober, db string, r
 		return
 	}
 	if len(tables) == 0 {
-		rep.fail(name, "no user table")
+		if minimum, ok := o.MinRows[db]; ok && minimum == 0 {
+			rep.pass(name, "no user table (minimum 0: an empty database is expected)")
+		} else {
+			rep.fail(name, "no user table")
+		}
 		rep.Databases = append(rep.Databases, DatabaseResult{Name: db})
 		return
 	}

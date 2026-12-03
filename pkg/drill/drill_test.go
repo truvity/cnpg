@@ -15,6 +15,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/truvity/cnpg/v2/pkg/verify"
 )
 
 var now = time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
@@ -331,6 +333,35 @@ func TestTimeoutTearsDown(t *testing.T) {
 	assert.Contains(t, step(t, rep, "recovery").Message, "timed out")
 	assert.Equal(t, Pass, step(t, rep, "teardown").Status)
 	assert.Len(t, f.deleted, 2)
+}
+
+func TestEmptyDatabaseMinimum(t *testing.T) {
+	cases := []struct {
+		name    string
+		opts    func(*Options)
+		status  verify.Status
+		message string
+	}{
+		{name: "no minimum fails", status: Fail, message: "no user table"},
+		{name: "minimum 0 passes", opts: func(o *Options) { o.MinRows = map[string]int64{"orders": 0} }, status: Pass, message: "minimum 0"},
+		{name: "minimum 1 fails", opts: func(o *Options) { o.MinRows = map[string]int64{"orders": 1} }, status: Fail, message: "no user table"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := fixture()
+			p := healthyDB()
+			p.dbs["orders"] = nil
+			o := opts()
+			if c.opts != nil {
+				c.opts(&o)
+			}
+			rep, _, err := runDrill(t, f, p, o)
+			require.NoError(t, err)
+			s := step(t, rep, "database orders")
+			assert.Equal(t, c.status, s.Status, s.Message)
+			assert.Contains(t, s.Message, c.message)
+		})
+	}
 }
 
 func TestChecks(t *testing.T) {
