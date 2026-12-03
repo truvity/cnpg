@@ -312,8 +312,12 @@ guards:
       tag: ""
       digest: ""
       pullPolicy: IfNotPresent
-    # Seconds before a run that has not finished is failed.
-    activeDeadlineSeconds: 120
+    # Seconds before a run that has not finished is failed. The deadline
+    # counts from Job start, so it covers the cnpgctl image pull on a node
+    # that has never pulled it; 240 s leaves room for that pull, which is why
+    # it is not 120. It stays under the 5-minute schedule, and Forbid already
+    # prevents overlap.
+    activeDeadlineSeconds: 240
     # Empty = 10m/32Mi requested, 64Mi limit.
     resources: {}
 
