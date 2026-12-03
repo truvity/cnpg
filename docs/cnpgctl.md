@@ -287,7 +287,7 @@ deleted or recorded).
 | `--sidecar-env NAME=value` | none | repeatable; environment of the barman-cloud sidecar (e.g. `AWS_REGION`). AWS credential variables are refused |
 | `--allow-static-credentials` | off | test endpoints only: accept credential variables in `--sidecar-env` (the drill then does not read with the restore identity) |
 | `--database` | derived | repeatable; the databases expected. Default: the source's `Database` objects and bootstrap database, else every database but `postgres` |
-| `--min-rows <db>=<n>`, `--min-rows <db>/<schema>.<table>=<n>` | `<db>=1` | repeatable; minimum rows over a database's user tables, or in one table |
+| `--min-rows <db>=<n>`, `--min-rows <db>/<schema>.<table>=<n>` | `<db>=1` | repeatable; minimum rows over a database's user tables, or in one table. A database minimum of `0` also accepts a database with no user tables |
 | `--count` | `exact` | `exact` counts every row of every user table (reads all the data); `estimate` sums `reltuples` |
 | `--max-recovery-point-age` | `24h` | how old the recovered data may be |
 | `--statement-timeout` | `15m` | bound on each SQL statement |

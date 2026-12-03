@@ -108,8 +108,9 @@ type Options struct {
 	// postgres, of which there must be at least one).
 	Databases []string
 	// MinRows: "<db>" is the minimum of rows over all user tables of a
-	// database (default 1 for each expected one); "<db>/<schema>.<table>"
-	// the minimum for one table.
+	// database (default 1 for each expected one; 0 also accepts a database
+	// with no user tables at all); "<db>/<schema>.<table>" the minimum for
+	// one table.
 	MinRows map[string]int64
 	// CountMode is CountExact (default) or CountEstimate.
 	CountMode string

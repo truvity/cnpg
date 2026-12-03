@@ -162,7 +162,7 @@ is enabled for the drill only), with every session read-only:
 |---|---|
 | promoted | `pg_is_in_recovery()` is false |
 | databases | every expected database exists. Expected: `--database`, else the source's `Database` objects (not `ensure: absent`) and its bootstrap database, else every database but `postgres` (at least one) |
-| database `<db>` | at least one user table (plain tables and partitions outside the system schemas, not owned by an extension) and at least `--min-rows <db>=<n>` rows over them (default 1) |
+| database `<db>` | at least one user table (plain tables and partitions outside the system schemas, not owned by an extension) and at least `--min-rows <db>=<n>` rows over them (default 1). A minimum of `0` (`--min-rows <db>=0`) also passes a database with no user tables |
 | min rows `<db>/<schema>.<table>` | that table exists and holds at least `n` rows |
 | recovery point | its age is at most `--max-recovery-point-age` (default 24h) |
 
