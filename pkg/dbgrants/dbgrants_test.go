@@ -4,6 +4,7 @@
 package dbgrants_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -91,4 +92,106 @@ func TestApply_ExecError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "REVOKE")
 	assert.Len(t, c.execs, 1, "it stops at the first failing statement")
+}
+
+func TestDiffACL(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before, after []string
+		want          dbgrants.ACLDiff
+		text          string
+	}{
+		"equal":           {[]string{"a=c/o", "o=CTc/o"}, []string{"a=c/o", "o=CTc/o"}, dbgrants.ACLDiff{}, "none"},
+		"order and dupes": {[]string{"o=CTc/o", "a=c/o"}, []string{"a=c/o", "a=c/o", "o=CTc/o"}, dbgrants.ACLDiff{}, "none"},
+		"both empty":      {nil, nil, dbgrants.ACLDiff{}, "none"},
+		"first run": {
+			[]string{"=Tc/o", "o=CTc/o"}, []string{"o=CTc/o", "o_app=c/o", "o_owner=c/o"},
+			dbgrants.ACLDiff{Added: []string{"o_app=c/o", "o_owner=c/o"}, Removed: []string{"=Tc/o"}},
+			"+o_app=c/o +o_owner=c/o -=Tc/o",
+		},
+		"privileges changed": {
+			[]string{"a=c/o"}, []string{"a=Tc/o"},
+			dbgrants.ACLDiff{Added: []string{"a=Tc/o"}, Removed: []string{"a=c/o"}},
+			"+a=Tc/o -a=c/o",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := dbgrants.DiffACL(tc.before, tc.after)
+			assert.Equal(t, tc.want, d)
+			assert.Equal(t, tc.text, dbgrants.FormatDiff(d))
+		})
+	}
+}
+
+func TestFormatACL(t *testing.T) {
+	assert.Equal(t, "(empty)", dbgrants.FormatACL(nil))
+	assert.Equal(t, "=Tc/o o=CTc/o", dbgrants.FormatACL([]string{"o=CTc/o", "=Tc/o", "o=CTc/o"}))
+}
+
+// aclConn is a fakeConn that also reads the ACL: one answer per call.
+type aclConn struct {
+	fakeConn
+	acls  [][]string
+	reads int
+	err   error
+}
+
+func (a *aclConn) DatabaseACL(context.Context, string) ([]string, error) {
+	if a.err != nil {
+		return nil, a.err
+	}
+
+	acl := a.acls[min(a.reads, len(a.acls)-1)]
+	a.reads++
+
+	return acl, nil
+}
+
+func TestApply_LogsStatementsAndACLDiff(t *testing.T) {
+	c := &aclConn{
+		fakeConn: fakeConn{missing: [][]string{nil}},
+		acls: [][]string{
+			{"=Tc/d_owner", "d_owner=CTc/d_owner"},
+			{"d_app=c/d_owner", "d_owner=CTc/d_owner", "d_owner=c/d_owner"},
+		},
+	}
+
+	var log bytes.Buffer
+	err := dbgrants.Apply(t.Context(), c, "d", []string{"d_owner", "d_app"}, dbgrants.Options{Timeout: time.Second, Log: &log})
+	require.NoError(t, err)
+	assert.Equal(t, 2, c.reads, "the ACL is read before and after")
+	assert.Equal(t, `acl before: =Tc/d_owner d_owner=CTc/d_owner
+sql: REVOKE CONNECT, TEMPORARY ON DATABASE "d" FROM PUBLIC
+sql: GRANT CONNECT ON DATABASE "d" TO "d_app", "d_owner"
+acl after: d_app=c/d_owner d_owner=CTc/d_owner d_owner=c/d_owner
+changed: +d_app=c/d_owner +d_owner=c/d_owner -=Tc/d_owner
+`, log.String())
+	t.Log("\n" + log.String())
+}
+
+func TestApply_ResyncChangedNone(t *testing.T) {
+	acl := []string{"d_app=c/d_owner", "d_owner=CTc/d_owner"}
+	c := &aclConn{fakeConn: fakeConn{missing: [][]string{nil}}, acls: [][]string{acl, acl}}
+
+	var log bytes.Buffer
+	require.NoError(t, dbgrants.Apply(t.Context(), c, "d", []string{"d_owner", "d_app"}, dbgrants.Options{Timeout: time.Second, Log: &log}))
+	assert.Contains(t, log.String(), "\nchanged: none\n")
+	t.Log("\n" + log.String())
+}
+
+func TestApply_ACLReadError(t *testing.T) {
+	c := &aclConn{fakeConn: fakeConn{missing: [][]string{nil}}, err: errors.New("permission denied")}
+	err := dbgrants.Apply(t.Context(), c, "d", []string{"d_owner"}, dbgrants.Options{Timeout: time.Second})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "before the grants")
+	assert.Empty(t, c.execs, "nothing runs when the ACL cannot be read")
+}
+
+func TestApply_WithoutACLReaderStillLogsStatements(t *testing.T) {
+	c := &fakeConn{missing: [][]string{nil}}
+
+	var log bytes.Buffer
+	require.NoError(t, dbgrants.Apply(t.Context(), c, "d", []string{"d_owner"}, dbgrants.Options{Timeout: time.Second, Log: &log}))
+	assert.Contains(t, log.String(), "sql: REVOKE")
+	assert.Contains(t, log.String(), "sql: GRANT")
+	assert.Contains(t, log.String(), "acl: not read")
 }

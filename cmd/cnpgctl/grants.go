@@ -89,7 +89,7 @@ func runGrants(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	}
 	defer closeConn()
 
-	if err := dbgrants.Apply(ctx, conn, *database, roles, dbgrants.Options{Timeout: time.Until(deadline), Interval: *interval}); err != nil {
+	if err := dbgrants.Apply(ctx, conn, *database, roles, dbgrants.Options{Timeout: time.Until(deadline), Interval: *interval, Log: stdout}); err != nil {
 		return err
 	}
 

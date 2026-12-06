@@ -22,6 +22,10 @@ func (g *grantsFake) Exec(_ context.Context, sql string, _ ...any) (any, error) 
 
 func (g *grantsFake) MissingRoles(context.Context, []string) ([]string, error) { return nil, nil }
 
+func (g *grantsFake) DatabaseACL(context.Context, string) ([]string, error) {
+	return []string{"d_owner=CTc/d_owner"}, nil
+}
+
 func withGrantsConnect(t *testing.T, f func(context.Context) (dbgrants.Conn, func(), error)) {
 	t.Helper()
 
@@ -56,6 +60,9 @@ func TestGrants_RetriesTheConnection(t *testing.T) {
 	assert.Equal(t, 3, attempts)
 	assert.Len(t, fake.execs, 2)
 	assert.Contains(t, out.String(), "grants applied")
+	assert.Contains(t, out.String(), "sql: REVOKE CONNECT, TEMPORARY ON DATABASE \"d\" FROM PUBLIC\n")
+	assert.Contains(t, out.String(), "acl before: d_owner=CTc/d_owner\n")
+	assert.Contains(t, out.String(), "changed: none\n")
 	assert.Contains(t, errb.String(), "retrying")
 }
 
