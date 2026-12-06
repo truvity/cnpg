@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## Unreleased
+
+- **Added (client `@truvity/cnpg-client`): published to npmjs.org as well as GitHub Packages.** A `v*` tag now also publishes the TypeScript client to npmjs.org by npm trusted publishing (no npm token anywhere), so `npm install @truvity/cnpg-client` needs no `.npmrc` and no token. The GitHub Packages copy is published as before; it is retired once the consumers that map the `@truvity` scope to it have moved. **Upgrade:** none for a consumer; to use the npmjs copy, drop the `@truvity:registry` line for this package.
+
 ## v2.49.0
 
 - **Fixed (cnpgctl drill): a database minimum of 0 (`--min-rows <db>=0`) also accepts a database with no user tables, for a freshly provisioned database that the application has not migrated yet.** Before, an empty database failed "no user table" whatever its minimum. With no minimum, or a minimum of 1 or more, an empty database still fails as before, and a per-table minimum on an empty database still fails with "table not found".

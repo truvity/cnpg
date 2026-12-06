@@ -115,6 +115,82 @@ jobs:
           npm version "${TAG#v}" --no-git-tag-version --allow-same-version
           npm publish
 
+  # The same TypeScript client to npmjs.org, by npm trusted publishing: no npm
+  # token exists. The GitHub Packages job above stays until the consumers that
+  # map the @truvity scope to it have moved; this one is added beside it.
+  #
+  # Two jobs, so the one that holds the identity token runs no package code.
+  # `npm ci` runs the install scripts of every dependency, and a job with
+  # `id-token: write` lets any of them request a token npm would honour: so
+  # the build, the tests and `npm pack` run in `npm-pack` (read-only token,
+  # no identity token), and `npm-npmjs` only downloads the tarball and hands
+  # it to ci-actions/publish-npm.
+  #
+  # npm's Trusted Publisher for @truvity/cnpg-client names this repository,
+  # THIS file (release.yaml) and the `npm-publish` environment. Renaming any
+  # of them breaks publishing until the entry on npmjs.com is changed to match.
+  # The environment is the ref gate: it admits only `v*` tags (declared in
+  # truvity/nexus, github/cfg/github.yaml), because a Trusted Publisher cannot
+  # name a git ref.
+  npm-pack:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+      - name: Build, test and pack
+        env:
+          TAG: ${{ github.ref_name }}
+        working-directory: clients/ts
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+          # The tag is the version; package.json carries 0.0.0.
+          npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+          # package.json's publishConfig points at GitHub Packages and beats any
+          # registry flag, so the packed copy names npmjs.
+          npm pkg set publishConfig.registry=https://registry.npmjs.org
+          mkdir -p "$RUNNER_TEMP/npm-pack"
+          npm pack --pack-destination "$RUNNER_TEMP/npm-pack"
+          mv "$RUNNER_TEMP"/npm-pack/*.tgz "$RUNNER_TEMP/npm-pack/package.tgz"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/npm-pack/package.tgz
+          retention-days: 1
+          if-no-files-found: error
+
+  npm-npmjs:
+    needs: npm-pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/npm-tarball
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+      - uses: truvity/ci-actions/publish-npm@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+        with:
+          version: ${{ github.ref_name }}
+          tarball: ${{ runner.temp }}/npm-tarball/package.tgz
+
   # The Kotlin client (clients/kotlin, com.truvity.cnpg:cnpg-client) to GitHub
   # Packages (Maven), at the tag's version. Same shape as the npm job: after
   # the release job, built and unit-tested here, so the registry holds exactly
