@@ -221,6 +221,17 @@ The connection is libpq's environment: `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER
 
 Schema-level grants (tables, sequences, default privileges) are not its job: they belong to the application's migration. The `cnpg-database` chart runs it as a hook Job with `grants.enabled`.
 
+Its output shows what a run did, so the log of any sync proves whether it changed a privilege. It prints the database's ACL (`pg_database.datacl`, or PostgreSQL's default for a database when that is NULL) before the statements, each statement before it runs, the ACL after, and their difference: `+<aclitem>` for an entry added, `-<aclitem>` for one removed, or `changed: none` when the two are equal. A resync of a database already granted prints `changed: none`:
+
+```
+acl before: app_app=c/app_owner app_owner=CTc/app_owner
+sql: REVOKE CONNECT, TEMPORARY ON DATABASE "app" FROM PUBLIC
+sql: GRANT CONNECT ON DATABASE "app" TO "app_app", "app_owner"
+acl after: app_app=c/app_owner app_owner=CTc/app_owner
+changed: none
+grants applied: app, CONNECT for [app_owner app_app] only
+```
+
 | Flag | Default | |
 |---|---|---|
 | `--database` | required | the database |

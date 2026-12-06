@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## Unreleased
+
+- **Added (cnpgctl grants, Go package `dbgrants`): the grants Job logs what it ran and what it changed.** It prints each statement before it runs (`sql: ...`), the database's ACL (`pg_database.datacl`, PostgreSQL's default when NULL) before and after, and their difference: `changed: +<aclitem> -<aclitem>`, or `changed: none` when no privilege moved, so the log of a resync proves it changed nothing. Reading the ACL needs no privilege beyond the owner's. `dbgrants.Options.Log` receives these lines (nil discards); the ACL is read through the new optional `dbgrants.ACLReader` interface, which `PGConn` implements, so a custom `Conn` without it still works and logs `acl: not read`. **No chart change:** every render is byte for byte what it was. New tests `TestDiffACL`, `TestApply_LogsStatementsAndACLDiff`, `TestApply_ResyncChangedNone`.
+
 ## v2.50.0
 
 - **Added (client `@truvity/cnpg-client`): published to npmjs.org as well as GitHub Packages.** A `v*` tag now also publishes the TypeScript client to npmjs.org by npm trusted publishing (no npm token anywhere), so `npm install @truvity/cnpg-client` needs no `.npmrc` and no token. The GitHub Packages copy is published as before; it is retired once the consumers that map the `@truvity` scope to it have moved. **Upgrade:** none for a consumer; to use the npmjs copy, drop the `@truvity:registry` line for this package.
