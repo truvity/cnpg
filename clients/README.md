@@ -147,8 +147,12 @@ One `v*` tag stamps the charts, the Go module and the binaries. The Go adapter
 is part of the `github.com/truvity/cnpg/v2` module, so it needs nothing more.
 The TypeScript package is published to GitHub Packages by a second job in
 `release.yaml` (after the release job succeeds), at the tag without its `v`;
-CI prints `npm pack --dry-run` so a PR shows what would ship. Public registries
-(npmjs, PyPI, Maven Central) come later.
+CI prints `npm pack --dry-run` so a PR shows what would ship. It is also
+published to npmjs.org, by npm trusted publishing (no npm token): `npm-pack`
+builds, tests and packs, and `npm-npmjs` hands the tarball to
+`ci-actions/publish-npm` under the `npm-publish` environment, which admits only
+`v*` tags. A new version is scanned by npm for several minutes before it can be
+installed. PyPI and Maven Central come later.
 
 The Kotlin artifact `com.truvity.cnpg:cnpg-client` is published to GitHub
 Packages (Maven, `https://maven.pkg.github.com/truvity/cnpg`) by a third job
@@ -159,6 +163,14 @@ The Python package `truvity-cnpg-client` has no registry yet: GitHub Packages
 does not host Python, so a `python` job in `release.yaml` attaches the wheel and
 sdist to the GitHub release of the tag (anonymous download, no token). Public
 PyPI (trusted publishing) is the later move; CI builds both files on every PR.
+
+### Installing
+
+From npmjs.org, no token and no `.npmrc` needed:
+
+```
+npm install @truvity/cnpg-client
+```
 
 ### Installing from GitHub Packages
 
