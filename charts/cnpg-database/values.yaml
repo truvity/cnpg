@@ -45,6 +45,12 @@ slot:
   # CONNECTION LIMIT of the database and of the app role; -1 = none.
   connectionLimit: -1
   appConnectionLimit: -1
+  # LOCALE (lc_collate and lc_ctype) the slot's database is created with, a
+  # name the cluster's image has (glibc: en_US.UTF-8). Empty = the cluster's
+  # default. Renders spec.template: template0 and spec.locale on the Database.
+  # CloudNativePG applies it at CREATE DATABASE only: a database that exists is
+  # never altered, so the change does nothing until it is dropped and recreated.
+  locale: ""
 # The database-level grants of the slot's database: a Job (Helm
 # post-install/post-upgrade hook; Argo CD PostSync) that runs `cnpgctl
 # grants` as the slot's owner: CONNECT and TEMPORARY revoked from PUBLIC,

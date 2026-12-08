@@ -476,6 +476,7 @@ One component in one lane, installed as a release of its own. Set `slot.componen
 | `slot.component` / `slot.lane` | string | `""` | Lower-case letters, digits and `-`, starting with a letter. Derive the database `<component>_<lane>` (owner `<component>_<lane>_owner`), the `Database` object `<clusterName>-<component>-<lane>`, and the roles `<component>_<lane>_owner` (the migration's) and `<component>_<lane>_app` (the application's), `-` as `_`. Empty component = off. |
 | `slot.auth` | string | `certificate` | `certificate`: a client certificate per role, Secret `<clusterName>-role-<component>-<lane>-owner` and `-app`. `password`: a generated basic-auth Secret per role under the same names. |
 | `slot.connectionLimit` / `slot.appConnectionLimit` | int | `-1` | `CONNECTION LIMIT` of the database and of the app role. |
+| `slot.locale` | string | `""` | The `LOCALE` (`lc_collate` and `lc_ctype`) the slot's database is created with, e.g. `en_US.UTF-8`; a name the cluster's image has. Renders `spec.locale` and `spec.template: template0` on the `Database` (a locale other than `template1`'s needs `template0`). Empty renders neither: the cluster's default. CloudNativePG applies it at `CREATE DATABASE` only and never alters a database that exists (its `locale` fields are immutable once set), so setting it on a live database does nothing until the database is dropped and recreated. |
 
 ### `grants` (needs `slot`)
 

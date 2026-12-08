@@ -307,6 +307,40 @@ func byKind(objs []map[string]any, kind string) []map[string]any {
 	return out
 }
 
+// TestSlot_Locale: slot.locale renders the Database's locale on template0
+// (CREATE DATABASE needs template0 for a locale other than template1's), and
+// unset renders neither, so every other slot is unchanged. A value that is
+// not a locale name is refused.
+func TestSlot_Locale(t *testing.T) {
+	slot := func(locale string) map[string]any {
+		s := map[string]any{"component": "wallet", "lane": "primary"}
+		if locale != "" {
+			s["locale"] = locale
+		}
+
+		return map[string]any{"clusterName": "primary-pg", "slot": s}
+	}
+
+	objs, err := renderSlot(t, slot("en_US.UTF-8"))
+	require.NoError(t, err)
+
+	dbs := byKind(objs, "Database")
+	require.Len(t, dbs, 1)
+	assert.Equal(t, "en_US.UTF-8", field(dbs[0], "spec", "locale"))
+	assert.Equal(t, "template0", field(dbs[0], "spec", "template"))
+
+	objs, err = renderSlot(t, slot(""))
+	require.NoError(t, err)
+
+	dbs = byKind(objs, "Database")
+	require.Len(t, dbs, 1)
+	assert.Nil(t, field(dbs[0], "spec", "locale"))
+	assert.Nil(t, field(dbs[0], "spec", "template"))
+
+	_, err = renderSlot(t, slot("en US;DROP"))
+	require.Error(t, err)
+}
+
 // TestSlot_DerivesEveryName: a platform database release names the database,
 // both roles and their credentials from the component and the lane alone.
 func TestSlot_DerivesEveryName(t *testing.T) {

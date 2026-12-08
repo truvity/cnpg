@@ -21,6 +21,13 @@ spec:
   {{- end }}
   {{- if $slot.on }}
   connectionLimit: {{ (.Values.slot.connectionLimit | default -1) | int }}
+  {{- if $slot.locale }}
+  {{- /* CREATE DATABASE ... LOCALE needs TEMPLATE template0 when it differs
+         from template1's (the cluster's initdb default). CloudNativePG applies
+         both at creation only and never alters an existing database's. */}}
+  template: template0
+  locale: {{ $slot.locale | quote }}
+  {{- end }}
   {{- end }}
 {{- end }}
 {{- range .Values.databases }}
