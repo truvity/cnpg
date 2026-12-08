@@ -40,7 +40,10 @@ name over 63 characters. {"on": false} when slot.component is empty.
 {{- if gt (len (printf "%s_owner" $db)) 63 }}
 {{- fail (printf "slot %s/%s: the role %s_owner is %d characters, over PostgreSQL's 63; names are refused, never cut (shorten the component or the lane)" $s.component $s.lane $db (len (printf "%s_owner" $db))) }}
 {{- end -}}
-{{- dict "on" true "component" $s.component "lane" $s.lane "database" $db "owner" (printf "%s_owner" $db) "app" (printf "%s_app" $db) "stem" (printf "%s-%s-%s" .Values.clusterName $s.component $s.lane) "auth" ($s.auth | default "certificate") | toJson -}}
+{{- if and $s.locale (not (regexMatch "^[A-Za-z][A-Za-z0-9_]*([.][A-Za-z0-9-]+)?(@[A-Za-z0-9]+)?$" $s.locale)) -}}
+{{- fail (printf "slot.locale %q is not a locale name such as en_US.UTF-8" $s.locale) -}}
+{{- end -}}
+{{- dict "on" true "locale" ($s.locale | default "") "component" $s.component "lane" $s.lane "database" $db "owner" (printf "%s_owner" $db) "app" (printf "%s_app" $db) "stem" (printf "%s-%s-%s" .Values.clusterName $s.component $s.lane) "auth" ($s.auth | default "certificate") | toJson -}}
 {{- end -}}
 {{- end -}}
 
