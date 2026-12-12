@@ -363,6 +363,8 @@
           "properties": {
             "enabled": { "type": ["boolean", "null"] },
             "roles": { "type": "array", "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_-]{0,62}$" }, "description": "Common names the policy admits, besides streaming_replica." },
+            "rolePattern": { "type": "string", "description": "An RE2 regular expression for common names not known at render time. Must start with ^ and end with $ and contain no single quote or line break (the render fails otherwise). Empty = none. A matching name is admitted only when it does not start with pg_ and is at most 63 bytes." },
+            "maxDuration": { "type": "string", "description": "Upper bound on the lifetime of an approved certificate (spec.constraints.maxDuration), a duration such as 24h. Empty = no bound." },
             "requester": {
               "type": "object", "additionalProperties": false,
               "properties": {

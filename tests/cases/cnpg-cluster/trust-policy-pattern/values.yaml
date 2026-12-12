@@ -1,0 +1,13 @@
+clusterName: pg
+namespace: app
+profile: devel
+bootstrap:
+  initdb: {database: app, owner: app-owner}
+roles:
+  - {name: my-app, auth: cert}
+trust:
+  policy:
+    enabled: true
+    roles: [my-app, app_owner]
+    rolePattern: '^[a-z][a-z0-9_]*_(emp_[a-z][a-z0-9]{1,11}|ci_[0-9]{1,12})_(owner|app)$'
+    maxDuration: 24h
