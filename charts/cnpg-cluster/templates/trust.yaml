@@ -86,7 +86,9 @@ admit every name that merely CONTAINS a match. A trailing \$ is a literal
 dollar, not the anchor. The pattern is rendered as a CEL raw string r'...',
 so a single quote (or a line break) would end the literal early. The rule
 also keeps PostgreSQL's reserved pg_ prefix out and caps the name at 63
-bytes, because PostgreSQL silently truncates a longer role name. */}}
+bytes, because PostgreSQL silently truncates a longer role name. The pattern
+is wrapped as ^(?:<pattern>)$, so every top-level alternative is anchored
+whatever the caller writes (RE2 reads ^a|b$ as (^a)|(b$)). */}}
 {{- if not (and (hasPrefix "^" $rolePattern) (hasSuffix "$" $rolePattern)) }}
 {{- fail (printf "trust.policy.rolePattern: %q must start with ^ and end with $, because the CEL matches() is an unanchored search and an unanchored pattern would admit any name that contains a match" $rolePattern) }}
 {{- end }}
@@ -99,7 +101,7 @@ bytes, because PostgreSQL silently truncates a longer role name. */}}
 {{- if regexMatch `[\r\n]` $rolePattern }}
 {{- fail "trust.policy.rolePattern contains a line break, which is not allowed in a CEL single-quoted string" }}
 {{- end }}
-{{- $cnRule = printf "%s || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'%s'))" $cnRule $rolePattern }}
+{{- $cnRule = printf "%s || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'^(?:%s)$'))" $cnRule $rolePattern }}
 {{- end }}
 ---
 # approver-policy: the ONLY namespace that may request from this
