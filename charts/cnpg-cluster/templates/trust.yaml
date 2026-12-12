@@ -78,10 +78,34 @@ spec:
 {{- $quoted := list }}
 {{- range $cns }}{{- $quoted = append $quoted (printf "'%s'" .) }}{{- end }}
 {{- $requester := $policy.requester | default dict }}
+{{- $rolePattern := $policy.rolePattern | default "" }}
+{{- $cnRule := printf "self in [%s]" (join ", " $quoted) }}
+{{- if $rolePattern }}
+{{- /* CEL `matches` is an unanchored search: without ^ and $ a pattern would
+admit every name that merely CONTAINS a match. A trailing \$ is a literal
+dollar, not the anchor. The pattern is rendered as a CEL raw string r'...',
+so a single quote (or a line break) would end the literal early. The rule
+also keeps PostgreSQL's reserved pg_ prefix out and caps the name at 63
+bytes, because PostgreSQL silently truncates a longer role name. */}}
+{{- if not (and (hasPrefix "^" $rolePattern) (hasSuffix "$" $rolePattern)) }}
+{{- fail (printf "trust.policy.rolePattern: %q must start with ^ and end with $, because the CEL matches() is an unanchored search and an unanchored pattern would admit any name that contains a match" $rolePattern) }}
+{{- end }}
+{{- if regexMatch `(^|[^\\])(\\\\)*\\\$$` $rolePattern }}
+{{- fail (printf "trust.policy.rolePattern: %q ends in an escaped \\$, which is a literal dollar sign and not the end anchor" $rolePattern) }}
+{{- end }}
+{{- if contains "'" $rolePattern }}
+{{- fail (printf "trust.policy.rolePattern: %q contains a single quote, which would end the CEL raw string r'...'" $rolePattern) }}
+{{- end }}
+{{- if regexMatch `[\r\n]` $rolePattern }}
+{{- fail "trust.policy.rolePattern contains a line break, which is not allowed in a CEL single-quoted string" }}
+{{- end }}
+{{- $cnRule = printf "%s || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'%s'))" $cnRule $rolePattern }}
+{{- end }}
 ---
 # approver-policy: the ONLY namespace that may request from this
 # ClusterIssuer is {{ .Values.namespace }}, for client-auth certificates
-# whose CN is one of the roles below (or streaming_replica), ECDSA only.
+# whose CN is one of the roles below (or streaming_replica){{ if $rolePattern }}, or matches
+# trust.policy.rolePattern (anchored, not pg_*, at most 63 bytes){{ end }}, ECDSA only.
 # Anything else is denied, including DNS/IP/URI/email SANs.
 apiVersion: policy.cert-manager.io/v1alpha1
 kind: CertificateRequestPolicy
@@ -96,12 +120,19 @@ spec:
     commonName:
       required: true
       validations:
-        - rule: {{ printf "self in [%s]" (join ", " $quoted) | quote }}
+        - rule: {{ $cnRule | quote }}
+          {{- if $rolePattern }}
+          message: "the common name must be one of the declared roles, streaming_replica, or match trust.policy.rolePattern"
+          {{- else }}
           message: "the common name must be one of the declared roles or streaming_replica"
+          {{- end }}
     usages:
       - client auth
     isCA: false
   constraints:
+    {{- with $policy.maxDuration }}
+    maxDuration: {{ . | quote }}
+    {{- end }}
     privateKey:
       algorithm: ECDSA
       minSize: 256
