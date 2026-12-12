@@ -1,0 +1,18 @@
+# rolePrefixes: the policy admits the listed names, streaming_replica and, for
+# each prefix, <prefix><anything>_owner|_app. Two prefixes, one branch each.
+# peopleAdmin.render false skips only the {project}_admin DatabaseRole.
+clusterName: pg
+namespace: app
+profile: devel
+bootstrap:
+  initdb: {database: app, owner: app-owner}
+roles:
+  - {name: my-app, auth: cert}
+peopleProject: app
+peopleAdmin:
+  render: false
+trust:
+  policy:
+    enabled: true
+    roles: [my-app, app_owner]
+    rolePrefixes: [url_shortener_, other_]

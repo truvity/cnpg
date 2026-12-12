@@ -1,0 +1,9 @@
+clusters:
+  - values:
+      clusterName: pg
+      namespace: app
+      profile: devel
+      trust:
+        policy:
+          enabled: false
+          rolePrefixes: [alpha_]

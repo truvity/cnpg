@@ -51,6 +51,44 @@ func (s *suite) requestOutcome(t *testing.T, ns string) (denied string, approved
 	return denied, approved
 }
 
+// deniedFor returns the Denied message of the CertificateRequests made for one
+// Certificate (cert-manager names them by annotation), empty when none is
+// denied yet.
+func (s *suite) deniedFor(t *testing.T, ns, certificate string) string {
+	t.Helper()
+
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+			Status struct {
+				Conditions []struct {
+					Type    string `json:"type"`
+					Status  string `json:"status"`
+					Message string `json:"message"`
+				} `json:"conditions"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(s.kubectl(t, "get", "certificaterequests", "-n", ns, "-o", "json")), &list))
+
+	for _, item := range list.Items {
+		if item.Metadata.Annotations["cert-manager.io/certificate-name"] != certificate {
+			continue
+		}
+
+		for _, c := range item.Status.Conditions {
+			if c.Type == "Denied" && c.Status == "True" {
+				return c.Message
+			}
+		}
+	}
+
+	return ""
+}
+
 func certificate(ns, name, commonName string) string {
 	return fmt.Sprintf(`apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -119,6 +157,38 @@ func TestApproval(t *testing.T) {
 
 		secrets := s.kubectl(t, "get", "secrets", "-n", appNS, "-o", "name")
 		assert.NotContains(t, strings.Fields(secrets), "secret/intruder-cn", "no certificate was issued")
+	})
+
+	t.Run("3c the policy approves a role under a declared prefix and nothing else of it", func(t *testing.T) {
+		// trust.policy.rolePrefixes [pfx_]: <prefix>...<owner|app> is approved
+		// and signed; a role name the prefix does not describe is denied.
+		_, err := s.apply(certificate(appNS, "pfx-x-owner", "pfx_x_owner"))
+		require.NoError(t, err)
+
+		eventually(t, 3*time.Minute, 3*time.Second, "the prefixed role's certificate is issued", func() error {
+			if got := strings.TrimSpace(s.kubectl(t, "get", "certificate", "pfx-x-owner", "-n", appNS, "-o", `jsonpath={.status.conditions[?(@.type=="Ready")].status}`)); got != "True" {
+				return fmt.Errorf("not Ready yet (%q)", got)
+			}
+
+			return nil
+		})
+
+		for _, cn := range []string{"pfx_x_admin", "other_x_owner"} {
+			name := strings.ReplaceAll(cn, "_", "-")
+
+			_, err := s.apply(certificate(appNS, name, cn))
+			require.NoError(t, err)
+
+			eventually(t, 2*time.Minute, 3*time.Second, "the request for "+cn+" is denied", func() error {
+				if denied := s.deniedFor(t, appNS, name); !strings.Contains(denied, "common name") {
+					return fmt.Errorf("no denial naming the common name yet (%q)", denied)
+				}
+
+				return nil
+			})
+
+			assert.NotContains(t, strings.Fields(s.kubectl(t, "get", "secrets", "-n", appNS, "-o", "name")), "secret/"+name, "no certificate was issued for %s", cn)
+		}
 	})
 
 	t.Run("4 the admission policy refuses a superuser DatabaseRole in a product namespace", func(t *testing.T) {

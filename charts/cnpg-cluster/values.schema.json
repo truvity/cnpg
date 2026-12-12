@@ -363,6 +363,7 @@
           "properties": {
             "enabled": { "type": ["boolean", "null"] },
             "roles": { "type": "array", "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_-]{0,62}$" }, "description": "Common names the policy admits, besides streaming_replica." },
+            "rolePrefixes": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}_$" }, "description": "Role-name prefixes the policy admits besides `roles`: a common name `<prefix><anything>_owner` or `<prefix><anything>_app` is approved. For the roles a product declares in its own namespace (the database chart's slot roles). A prefix ends in an underscore and does not start with pg_. Requires enabled. Empty = no prefix rule." },
             "requester": {
               "type": "object", "additionalProperties": false,
               "properties": {
@@ -393,6 +394,13 @@
       "type": "string",
       "pattern": "^$|^[a-z][a-z0-9_]{0,53}$",
       "description": "The scope that prefixes the three person roles: the namespace as <vendor>_<project>_<customer> (at most 54 characters, so {scope}_observer fits 63), or a project name on clusters that predate it ({project}_admin, _observer, _read). Set: the chart renders those roles, an hba line `hostssl all {project}_admin,{project}_observer,{project}_read all cert clientname=DN map=people` before the catch-all, and one pg_ident rule mapping a client certificate with OU={project}_{level} to that role. Empty = off."
+    },
+    "peopleAdmin": {
+      "type": "object", "additionalProperties": false,
+      "description": "The people admin role, when peopleProject is set.",
+      "properties": {
+        "render": { "type": "boolean", "description": "Render the {peopleProject}_admin DatabaseRole (default true). false skips that one object only: the hba line and the pg_ident rule still name the role, and the observer and read roles are unchanged. For a cluster whose admin role another release declares." }
+      }
     },
     "peopleOwners": {
       "type": "array",

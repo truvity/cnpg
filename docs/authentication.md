@@ -29,8 +29,18 @@ Bundle <cluster>-client-ca  ->  Secret <cluster>-client-ca  (ca.crt only, no key
 
 - The CA key stays in `trust.namespace`; the product namespace can only ask
   the ClusterIssuer for a certificate, and the policy bounds the ask:
-  `client auth` usage, a common name in `trust.policy.roles` or
-  `streaming_replica`, ECDSA keys, no SANs.
+  `client auth` usage, a common name in `trust.policy.roles`,
+  `streaming_replica` or a role under a `trust.policy.rolePrefixes` entry,
+  ECDSA keys, no SANs.
+- `trust.policy.rolePrefixes` is for the roles a product declares in its own
+  namespace (the database chart's slot roles, `<database>_owner` and
+  `<database>_app`). A prefix `url_shortener_` adds one anchored branch,
+  `self.matches('^url_shortener_[a-z0-9_]+_(owner|app)$')`, to the common-name
+  rule; it admits those two role kinds and no other common name (a people
+  role, another product's role). Each prefix ends in `_`, does not start with
+  `pg_`, and needs `trust.policy.enabled`. The rule is OR-ed inside the
+  expression: approver-policy ANDs a `commonName.value` with the rule, which
+  would deny every name outside it. Empty (the default) renders today's rule.
 - PostgreSQL checks the client certificate against `<cluster>-client-ca`,
   which has no key: the operator cannot mint client certificates from it.
   The operator accepts that only when it is also given
@@ -77,4 +87,9 @@ certificate with CN equal to such a role does not log in.
 
 Refused at render time: a `map=` in any hba line with no rows behind it
 (`map=people` with `people` empty, or any other map name), and role names
-starting `pg_` in `people` or `trust.policy.roles`.
+starting `pg_` in `people`, `trust.policy.roles` or `trust.policy.rolePrefixes`.
+
+`peopleAdmin.render: false` skips the `{peopleProject}_admin` DatabaseRole and
+nothing else: the hba line and the pg_ident rules still name it and the
+observer and read roles are unchanged. It is for a cluster whose admin role
+another release declares, under the same name. Default: rendered.

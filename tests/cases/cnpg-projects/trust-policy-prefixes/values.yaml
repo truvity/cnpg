@@ -1,0 +1,31 @@
+# Two rows rendered by one chart: the first admits a role prefix and skips
+# its people admin role; the second sets neither, so the rows do not leak.
+clusters:
+  - values:
+      clusterName: primary-pg
+      namespace: alpha
+      profile: devel
+      bootstrap:
+        initdb: {database: alpha, owner: alpha_owner}
+      peopleProject: shared_alpha
+      peopleAdmin: {render: false}
+      trust:
+        namespace: cert-manager
+        ca: {enabled: true}
+        policy:
+          enabled: true
+          roles: [alpha_owner]
+          rolePrefixes: [alpha_]
+  - values:
+      clusterName: primary-pg
+      namespace: beta
+      profile: devel
+      bootstrap:
+        initdb: {database: beta, owner: beta_owner}
+      peopleProject: shared_beta
+      trust:
+        namespace: cert-manager
+        ca: {enabled: true}
+        policy:
+          enabled: true
+          roles: [beta_owner]

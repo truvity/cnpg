@@ -619,6 +619,13 @@ trust:
   policy:
     enabled: null   # unset = false; posture platform: true
     roles: []         # e.g. [my-app, my-owner]
+    # Role-name prefixes admitted besides `roles`: a common name
+    # <prefix><anything>_owner or _app is approved, for the roles a product
+    # declares in its own namespace (the database chart's slot roles).
+    # Each ends in "_" and does not start with pg_; each adds one anchored
+    # `||` branch to the rule. Requires enabled. Empty = the rule is
+    # exactly what `roles` and streaming_replica say.
+    rolePrefixes: []  # e.g. [url_shortener_]
     # Who asks on behalf of a Certificate: cert-manager itself.
     requester:
       name: cert-manager
@@ -672,5 +679,12 @@ peopleProject: ""
 # by a platform database chart). Empty = [bootstrap.initdb.owner], a cluster
 # with one database. pg_* is refused.
 peopleOwners: []
+# false skips the {project}_admin DatabaseRole alone, for a cluster whose
+# admin role another release declares (it must then carry the same name).
+# The hba line and the pg_ident rule are unchanged, so the role is still
+# reachable by an OU={project}_admin certificate once it exists; _observer
+# and _read are unchanged. Default: render it.
+peopleAdmin:
+  render: true
 #  - email: ada@example.com
 #    role: readonly

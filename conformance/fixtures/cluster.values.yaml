@@ -17,5 +17,7 @@ trust:
   policy:
     enabled: true
     roles: [app_rw, app_ro]
+    # The roles a product declares under a prefix (assertion 3c).
+    rolePrefixes: [pfx_]
   bundle: {enabled: true}
 replication: {enabled: true}

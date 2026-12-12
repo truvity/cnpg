@@ -4,6 +4,12 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## Unreleased
+
+- **Added (chart `cnpg-cluster`, and `cnpg-projects` by generation): `trust.policy.rolePrefixes`, so the approver policy admits the roles a product declares in its own namespace.** A prefix such as `url_shortener_` adds one anchored branch to the common-name rule, `|| self.matches('^url_shortener_[a-z0-9_]+_(owner|app)$')`, so `<database>_owner` and `<database>_app` (the `cnpg-database` slot roles) are approved and no other name is: not a people role, not another product's role. A prefix ends in `_`, may not start with `pg_`, and needs `trust.policy.enabled`; each violation fails the render. The branch is OR-ed inside the CEL expression because approver-policy ANDs `commonName.value` with the rule. **No default change:** with no prefix the rule and its message are byte for byte what they were. New tests `TestTrustPolicy_RolePrefixes`, `TestTrustPolicy_RolePrefixesRefused` (they evaluate the rendered CEL with cel-go, a test-only dependency) and the cases `trust-policy-prefixes`.
+
+- **Added (chart `cnpg-cluster`, and `cnpg-projects` by generation): `peopleAdmin.render`, an off-switch for the `{peopleProject}_admin` DatabaseRole.** `false` skips that one object, for a cluster whose admin role another release declares under the same name; the hba line and the pg_ident rules still name the role, and the observer and read roles are unchanged. **No default change:** `true` renders the three roles as before. New test `TestRoles_PeopleAdminRender`.
+
 ## v2.51.0
 
 - **Added (cnpgctl grants, Go package `dbgrants`): the grants Job logs what it ran and what it changed.** It prints each statement before it runs (`sql: ...`), the database's ACL (`pg_database.datacl`, PostgreSQL's default when NULL) before and after, and their difference: `changed: +<aclitem> -<aclitem>`, or `changed: none` when no privilege moved, so the log of a resync proves it changed nothing. Reading the ACL needs no privilege beyond the owner's. `dbgrants.Options.Log` receives these lines (nil discards); the ACL is read through the new optional `dbgrants.ACLReader` interface, which `PGConn` implements, so a custom `Conn` without it still works and logs `acl: not read`. **No chart change:** every render is byte for byte what it was. New tests `TestDiffACL`, `TestApply_LogsStatementsAndACLDiff`, `TestApply_ResyncChangedNone`.

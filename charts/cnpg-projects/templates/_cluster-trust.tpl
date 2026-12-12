@@ -68,6 +68,9 @@ spec:
   ca:
     secretName: {{ $name }}-ca
 {{- end }}
+{{- if and $policy.rolePrefixes (not $policy.enabled) }}
+{{- fail "trust.policy.rolePrefixes is set but trust.policy.enabled is false: the prefixes are rules of the approver policy, which would not be rendered" }}
+{{- end }}
 {{- if $policy.enabled }}
 {{- $cns := list }}
 {{- range ($policy.roles | default list) }}
@@ -79,6 +82,27 @@ spec:
 {{- $cns = append $cns "streaming_replica" }}
 {{- $quoted := list }}
 {{- range $cns }}{{- $quoted = append $quoted (printf "'%s'" .) }}{{- end }}
+{{- /* rolePrefixes: a role the product declares in its own namespace is
+named <prefix><something>_owner or _app (the database chart's slot roles).
+One `||` branch per prefix, anchored, so a prefix admits no other role of
+the cluster (a people role, another product's role, streaming_replica is
+already listed). Never commonName.value: the policy ANDs it with this rule,
+which would deny every name outside it. */}}
+{{- $rule := printf "self in [%s]" (join ", " $quoted) }}
+{{- $message := "the common name must be one of the declared roles or streaming_replica" }}
+{{- $prefixes := $policy.rolePrefixes | default list }}
+{{- range $prefixes }}
+{{- if hasPrefix "pg_" . }}
+{{- fail (printf "trust.policy.rolePrefixes: %q starts with pg_, which PostgreSQL reserves for its predefined roles" .) }}
+{{- end }}
+{{- if not (regexMatch "^[a-z][a-z0-9_]{0,40}_$" .) }}
+{{- fail (printf "trust.policy.rolePrefixes: %q must be lower-case letters, digits and underscores, start with a letter and end with an underscore" .) }}
+{{- end }}
+{{- $rule = printf "%s || self.matches('^%s[a-z0-9_]+_(owner|app)$')" $rule . }}
+{{- end }}
+{{- if $prefixes }}
+{{- $message = printf "the common name must be one of the declared roles, streaming_replica, or <prefix>...<owner|app> for a declared role prefix (%s)" (join ", " $prefixes) }}
+{{- end }}
 {{- $requester := $policy.requester | default dict }}
 ---
 # approver-policy: the ONLY namespace that may request from this
@@ -98,8 +122,8 @@ spec:
     commonName:
       required: true
       validations:
-        - rule: {{ printf "self in [%s]" (join ", " $quoted) | quote }}
-          message: "the common name must be one of the declared roles or streaming_replica"
+        - rule: {{ $rule | quote }}
+          message: {{ $message | quote }}
     usages:
       - client auth
     isCA: false

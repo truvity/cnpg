@@ -64,10 +64,17 @@ component and lane), or of the initdb owner when the list is empty. */}}
 {{- range $owners }}
 {{- if hasPrefix "pg_" . }}{{ fail (printf "peopleOwners %q: pg_* roles are PostgreSQL's; the people admin role is a member of database owners only" .) }}{{ end }}
 {{- end }}
-{{- range (list
-  (dict "level" "admin" "in" $owners)
-  (dict "level" "observer" "in" (list))
-  (dict "level" "read" "in" (list "pg_read_all_data"))) }}
+{{- $levels := list }}
+{{- /* peopleAdmin.render: false skips the admin object only (default true;
+a bare `default true` would turn false back into true). */}}
+{{- $renderAdmin := true }}
+{{- if kindIs "bool" ($.Values.peopleAdmin | default dict).render }}{{ $renderAdmin = $.Values.peopleAdmin.render }}{{ end }}
+{{- if $renderAdmin }}
+{{- $levels = append $levels (dict "level" "admin" "in" $owners) }}
+{{- end }}
+{{- $levels = append $levels (dict "level" "observer" "in" (list)) }}
+{{- $levels = append $levels (dict "level" "read" "in" (list "pg_read_all_data")) }}
+{{- range $levels }}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: DatabaseRole
