@@ -1,0 +1,23 @@
+# The guard with two namespaces opted in (rules keyed by namespace name,
+# delivered through the parameter ConfigMap), the blanket pg_* rule on, and
+# the people label exemption still set for the namespaces that have no entry.
+admission:
+  databaseRoleGuard:
+    enabled: true
+    namespaceSelector:
+      matchLabels: {example.com/tenant: "true"}
+    validationActions: [Deny]
+    failurePolicy: Fail
+    forbidPredefinedRoles: true
+    exemptLabel: cnpg-cluster/people
+    namespaces:
+      shop:
+        prefix: shop_
+        people: shared_shop_internal
+        platformNames: [primary_owner, shop_primary_owner]
+        ownerNames: [primary_owner]
+      billing:
+        prefix: billing_
+    params:
+      name: pg-role-guard-params
+      namespace: platform
