@@ -1,0 +1,49 @@
+{{- /* The parameter ConfigMap of the DatabaseRole guard: one group of keys
+per namespace that opted in, keyed by the namespace's NAME (no Namespace
+label is read, so nothing a product can set decides what applies to it).
+
+  <ns>.prefix    the role-name prefix, e.g. url_shortener_
+  <ns>.people    the people scope: <scope>_admin|observer|read are exempt
+  <ns>.platform  comma list: platform role names (exempt, canonical object only)
+  <ns>.owners    comma list: the roles a platform or people role may be a member of
+
+A namespace with no entry is covered by the attribute pins only. */}}
+{{- $g := .Values.admission.databaseRoleGuard }}
+{{- if and $g.enabled $g.namespaces }}
+{{- $params := $g.params | default dict }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $params.name | default "cnpg-database-role-guard-params" }}
+  namespace: {{ $params.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "cnpg-platform.labels" . | nindent 4 }}
+  {{- with (include "cnpg-platform.annotations" (dict "root" . "own" (dict))) }}
+  {{- . | nindent 2 }}
+  {{- end }}
+data:
+  {{- range $ns, $e := $g.namespaces }}
+  {{- if not $e.prefix }}
+  {{- fail (printf "admission.databaseRoleGuard.namespaces.%s: prefix is required (a namespace with no entry is not opted in)" $ns) }}
+  {{- end }}
+  {{- if hasPrefix "pg_" $e.prefix }}
+  {{- fail (printf "admission.databaseRoleGuard.namespaces.%s: prefix %q starts with pg_, which PostgreSQL reserves for its predefined roles" $ns $e.prefix) }}
+  {{- end }}
+  {{- range (concat ($e.platformNames | default list) ($e.ownerNames | default list)) }}
+  {{- if hasPrefix "pg_" . }}
+  {{- fail (printf "admission.databaseRoleGuard.namespaces.%s: %q starts with pg_: a predefined role is never a platform or owner name" $ns .) }}
+  {{- end }}
+  {{- end }}
+  {{ $ns }}.prefix: {{ $e.prefix | quote }}
+  {{- with $e.people }}
+  {{ $ns }}.people: {{ . | quote }}
+  {{- end }}
+  {{- with $e.platformNames }}
+  {{ $ns }}.platform: {{ join "," . | quote }}
+  {{- end }}
+  {{- with $e.ownerNames }}
+  {{ $ns }}.owners: {{ join "," . | quote }}
+  {{- end }}
+  {{- end }}
+{{- end }}

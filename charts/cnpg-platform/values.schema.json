@@ -222,6 +222,32 @@
               "items": { "type": "string", "enum": ["superuser", "replication", "bypassrls", "createrole", "createdb"] }
             },
             "forbidPredefinedRoles": { "type": "boolean" },
+            "namespaces": {
+              "type": "object",
+              "description": "Namespaces that opted in to the name and membership rules, keyed by namespace name. Empty = nothing renders.",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["prefix"],
+                  "properties": {
+                    "prefix": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}_$", "description": "Role-name prefix: ends in an underscore, does not start with pg_." },
+                    "people": { "type": "string", "pattern": "^$|^[a-z][a-z0-9_]{0,53}$", "description": "The people scope: <people>_admin, _observer and _read are exact-name exemptions." },
+                    "platformNames": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" } },
+                    "ownerNames": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" } }
+                  }
+                }
+              }
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253 },
+                "namespace": { "type": "string", "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$", "maxLength": 63 }
+              }
+            },
             "exemptLabel": { "type": "string", "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$" }
           }
         }

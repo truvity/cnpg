@@ -59,12 +59,61 @@ chart renders nothing with its default values.
 | `admission.databaseRoleGuard.forbid` | []string | all five | Subset of `superuser`, `replication`, `bypassrls`, `createrole`, `createdb`. |
 | `admission.databaseRoleGuard.forbidPredefinedRoles` | bool | `false` | Also refuse a `DatabaseRole` whose `inRoles` names a `pg_*` predefined role (`pg_read_all_data` and `pg_write_all_data` reach every database of a cluster). Turn it on, Deny last, once no live role holds one. |
 | `admission.databaseRoleGuard.exemptLabel` | string | `""` | A label whose presence exempts a `DatabaseRole` from the policy (the binding's `objectSelector`: `DoesNotExist`). `cnpg-cluster` labels its people roles `cnpg-cluster/people`. Empty = no exemption. |
+| `admission.databaseRoleGuard.namespaces` | map | `{}` | Namespaces that opted in to the name and membership rules, keyed by namespace name: `{prefix, people, platformNames, ownerNames}`. Empty renders nothing new: no ConfigMap, no parameter, no rule. See [the opt-in rules](#opt-in-name-and-membership-rules). |
+| `admission.databaseRoleGuard.params.name` / `.namespace` | string | `cnpg-database-role-guard-params` / release namespace | The ConfigMap the `namespaces` entries are rendered into. A missing ConfigMap denies the request. |
 | `admission.databaseRoleGuard.validationActions` | []string | `[Deny]` | `Deny`, `Warn`, `Audit`. |
 | `admission.databaseRoleGuard.failurePolicy` | string | `Fail` | `Fail` or `Ignore`. |
 | `admission.databaseRoleGuard.name` | string | `cnpg-database-role-guard` | Policy and binding name. |
 
 The guard assumes the `DatabaseRole` spec fields `superuser`, `replication`,
 `bypassrls` and `createrole`; a spec that omits one is accepted.
+
+### Opt-in name and membership rules
+
+For a namespace where a product declares its own database roles, the guard can
+also hold the product to a name and a membership rule. The rules apply only in
+namespaces with an entry in `admission.databaseRoleGuard.namespaces`; the
+attribute pins above stay universal.
+
+```yaml
+admission:
+  databaseRoleGuard:
+    namespaces:
+      url-shortener:                           # the namespace NAME
+        prefix: url_shortener_                 # required; ends in "_", never pg_
+        people: shared_url_shortener_internal  # optional: <people>_admin|observer|read
+        platformNames: [primary_owner]         # optional: the platform's own role names
+        ownerNames: [primary_owner]            # optional: roles a platform or people role may join
+```
+
+The entries are rendered into one ConfigMap (`params`) that the policy reads
+through `paramKind` and the binding's `paramRef` (`parameterNotFoundAction:
+Deny`). The key is the namespace name; no Namespace label is read, so nothing a
+product can set picks the entry.
+
+In a namespace with an entry:
+
+- `spec.name` starts with `prefix`. The exceptions are the exact names in
+  `platformNames` and the three people roles `<people>_admin`, `_observer` and
+  `_read`. A role by one of those names is valid only on its canonical object,
+  named `<cluster>-<role name with - for _>` (what `cnpg-cluster` renders).
+- Every role in `inRoles` starts with `prefix` and is not one of the
+  `platformNames` (a platform role may sit under the prefix too). A platform or
+  people role may also be a member of the `ownerNames`, and only
+  `<people>_read` of `pg_read_all_data`. A product role is never a member of a
+  platform role or of any `pg_*` role.
+- With `forbidPredefinedRoles`, the blanket `pg_*` rule is replaced by the
+  rule above in that namespace and stays as it is in every other.
+
+What it does not do. Admission cannot tell a platform's object from a
+product's: both arrive from the same Argo identity. So "a product role must
+not equal a platform role name" is enforced as "that name belongs to its
+canonical object", and a product that updates the canonical object itself is
+not stopped. A role the platform declares in the namespace and does not list
+(in `platformNames` or as a people role) is refused like a product's: read the
+`Audit` results before moving to `Deny`. `exemptLabel` bypasses every rule,
+these included, and a product can set it on its own object: unset it once
+every covered namespace has an entry.
 
 ## charts/cnpg-project-platform
 

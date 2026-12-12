@@ -1,7 +1,19 @@
 {{- /* Refuses the attributes that make a DatabaseRole a platform decision.
 A product declares roles in its own namespace; superuser, replication,
 bypassrls, createrole and createdb are not its to grant itself, nor
-(forbidPredefinedRoles) membership in a pg_* predefined role. */}}
+(forbidPredefinedRoles) membership in a pg_* predefined role.
+
+Namespaces that opted in (admission.databaseRoleGuard.namespaces, delivered
+through a parameter ConfigMap keyed by NAMESPACE NAME) are also held to a
+name rule and a membership rule: a DatabaseRole's spec.name starts with the
+namespace's prefix, and so does every role it is a member of. The exact
+platform and people role names are the one exception, and for those the
+object name must be the canonical <cluster>-<role with - for _>: admission
+cannot tell a platform's object from a product's (one Argo identity applies
+both), so "a product role must not take a platform name" can only be
+enforced as "that name belongs to its canonical object". A product that
+updates that canonical object is not stopped here. With no namespaces
+entry, none of this renders and the policy is the one it always was. */}}
 {{- $g := .Values.admission.databaseRoleGuard }}
 {{- if $g.enabled }}
 {{- if not $g.namespaceSelector }}
@@ -10,6 +22,9 @@ bypassrls, createrole and createdb are not its to grant itself, nor
 {{- if and (not $g.namespaceSelector.matchLabels) (not $g.namespaceSelector.matchExpressions) }}
 {{- fail "admission.databaseRoleGuard.namespaceSelector needs matchLabels or matchExpressions" }}
 {{- end }}
+{{- $params := $g.params | default dict }}
+{{- $paramsName := $params.name | default "cnpg-database-role-guard-params" }}
+{{- $paramsNamespace := $params.namespace | default .Release.Namespace }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -28,6 +43,26 @@ spec:
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE"]
         resources: ["databaseroles"]
+  {{- if $g.namespaces }}
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  {{- /* One evaluation of the lookups, in order: a namespace with no entry
+  has an empty prefix, which switches both rules off. */}}
+  variables:
+    - name: ns
+      expression: "namespaceObject.metadata.name"
+    - name: prefix
+      expression: "has(params.data) && (variables.ns + '.prefix') in params.data ? params.data[variables.ns + '.prefix'] : ''"
+    - name: people
+      expression: "has(params.data) && (variables.ns + '.people') in params.data ? params.data[variables.ns + '.people'] : ''"
+    - name: platform
+      expression: "has(params.data) && (variables.ns + '.platform') in params.data ? params.data[variables.ns + '.platform'].split(',') : []"
+    - name: owners
+      expression: "has(params.data) && (variables.ns + '.owners') in params.data ? params.data[variables.ns + '.owners'].split(',') : []"
+    - name: exempt
+      expression: "variables.platform + (variables.people == '' ? [] : [variables.people + '_admin', variables.people + '_observer', variables.people + '_read'])"
+  {{- end }}
   validations:
     {{- range $attr := $g.forbid }}
     - expression: {{ printf "!has(object.spec.%s) || object.spec.%s == false" $attr $attr | quote }}
@@ -35,8 +70,19 @@ spec:
       reason: Forbidden
     {{- end }}
     {{- if $g.forbidPredefinedRoles }}
-    - expression: "!has(object.spec.inRoles) || object.spec.inRoles.all(r, !r.startsWith('pg_'))"
+    {{- /* An opted-in namespace is held to the membership rule below, which
+    lets the exact <people>_read role carry pg_read_all_data and nothing else
+    carry any pg_* role; the blanket rule stays for every other namespace. */}}
+    - expression: "{{ if $g.namespaces }}variables.prefix != '' || {{ end }}!has(object.spec.inRoles) || object.spec.inRoles.all(r, !r.startsWith('pg_'))"
       message: "a DatabaseRole may not be a member of a pg_* predefined role: pg_read_all_data and pg_write_all_data reach every database of the cluster"
+      reason: Forbidden
+    {{- end }}
+    {{- if $g.namespaces }}
+    - expression: "variables.prefix == '' || (object.spec.name in variables.exempt ? object.metadata.name == object.spec.cluster.name + '-' + object.spec.name.replace('_', '-') : object.spec.name.startsWith(variables.prefix))"
+      message: "in this namespace a DatabaseRole's spec.name must start with the namespace's role prefix; a platform or people role name is only valid on the object named <cluster>-<role name with - for _>"
+      reason: Forbidden
+    - expression: "variables.prefix == '' || !has(object.spec.inRoles) || object.spec.inRoles.all(r, object.spec.name in variables.exempt ? (r.startsWith(variables.prefix) || r in variables.owners || (r == 'pg_read_all_data' && variables.people != '' && object.spec.name == variables.people + '_read')) : (r.startsWith(variables.prefix) && !(r in variables.platform)))"
+      message: "in this namespace a DatabaseRole may be a member of roles under the namespace's role prefix only, and never of a platform role; a platform or people role may also be a member of the listed owner roles, and only the people read role of pg_read_all_data"
       reason: Forbidden
     {{- end }}
 ---
@@ -53,6 +99,12 @@ spec:
   policyName: {{ $g.name }}
   validationActions:
     {{- toYaml $g.validationActions | nindent 4 }}
+  {{- if $g.namespaces }}
+  paramRef:
+    name: {{ $paramsName }}
+    namespace: {{ $paramsNamespace }}
+    parameterNotFoundAction: Deny
+  {{- end }}
   matchResources:
     namespaceSelector:
       {{- toYaml $g.namespaceSelector | nindent 6 }}

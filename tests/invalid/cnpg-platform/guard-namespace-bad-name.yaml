@@ -1,0 +1,6 @@
+admission:
+  databaseRoleGuard:
+    enabled: true
+    namespaceSelector: {matchLabels: {a: b}}
+    namespaces:
+      Shop_NS: {prefix: shop_}

@@ -58,6 +58,7 @@ kept in the same scratch directory. Everything is pinned in
 | 2 | `TestClientAuthentication/2…` | The same common name from another CA is refused (`unknown ca`). |
 | 3 | `TestApproval/3a…`, `3b…` | approver-policy refuses a request for the ClusterIssuer from another namespace, and a common name outside the allow-list; nothing is issued. |
 | 4 | `TestApproval/4…` | The admission policy refuses a `DatabaseRole` with `superuser: true` in a product namespace, and admits the same role without it. |
+| 4a | `TestGuardNamespaces` | In a namespace with a `databaseRoleGuard.namespaces` entry (prefix `shop_`), a role under the prefix is admitted; a name outside it, and membership of `postgres`, a platform role or `pg_read_all_data`, are refused; the exact people read role and a platform name are admitted on their canonical object only; the attribute pins still hold. |
 | 5 | `TestReplication/5…` | With `clientCASecret` holding no `ca.key` and our `replicationTLSSecret`, two instances are ready, the replica streams as `streaming_replica`, and data reaches it. |
 | 6 | `TestReplication/6…` | After a forced renewal the new server certificate is served and no instance restarted: same pod UIDs, same restart counts, same postmaster start time. This relies on the `cnpg.io/reload` label. |
 | 7 | `TestClientAuthentication/7…` | With a password set on a certificate-only role, a password login without a client certificate is refused: there is no scram fallback. |

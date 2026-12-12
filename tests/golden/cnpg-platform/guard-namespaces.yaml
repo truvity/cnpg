@@ -1,0 +1,104 @@
+---
+# Source: cnpg-platform/templates/database-role-guard-params.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pg-role-guard-params
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: cnpg-platform
+    app.kubernetes.io/instance: cnpg-platform
+    app.kubernetes.io/managed-by: Helm
+data:
+  billing.prefix: "billing_"
+  shop.prefix: "shop_"
+  shop.people: "shared_shop_internal"
+  shop.platform: "primary_owner,shop_primary_owner"
+  shop.owners: "primary_owner"
+
+---
+# Source: cnpg-platform/templates/database-role-guard.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cnpg-database-role-guard
+  labels:
+    app.kubernetes.io/name: cnpg-platform
+    app.kubernetes.io/instance: cnpg-platform
+    app.kubernetes.io/managed-by: Helm
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["postgresql.cnpg.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["databaseroles"]
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  variables:
+    - name: ns
+      expression: "namespaceObject.metadata.name"
+    - name: prefix
+      expression: "has(params.data) && (variables.ns + '.prefix') in params.data ? params.data[variables.ns + '.prefix'] : ''"
+    - name: people
+      expression: "has(params.data) && (variables.ns + '.people') in params.data ? params.data[variables.ns + '.people'] : ''"
+    - name: platform
+      expression: "has(params.data) && (variables.ns + '.platform') in params.data ? params.data[variables.ns + '.platform'].split(',') : []"
+    - name: owners
+      expression: "has(params.data) && (variables.ns + '.owners') in params.data ? params.data[variables.ns + '.owners'].split(',') : []"
+    - name: exempt
+      expression: "variables.platform + (variables.people == '' ? [] : [variables.people + '_admin', variables.people + '_observer', variables.people + '_read'])"
+  validations:
+    - expression: "!has(object.spec.superuser) || object.spec.superuser == false"
+      message: "a DatabaseRole may not set superuser: that attribute is the platform's to grant"
+      reason: Forbidden
+    - expression: "!has(object.spec.replication) || object.spec.replication == false"
+      message: "a DatabaseRole may not set replication: that attribute is the platform's to grant"
+      reason: Forbidden
+    - expression: "!has(object.spec.bypassrls) || object.spec.bypassrls == false"
+      message: "a DatabaseRole may not set bypassrls: that attribute is the platform's to grant"
+      reason: Forbidden
+    - expression: "!has(object.spec.createrole) || object.spec.createrole == false"
+      message: "a DatabaseRole may not set createrole: that attribute is the platform's to grant"
+      reason: Forbidden
+    - expression: "!has(object.spec.createdb) || object.spec.createdb == false"
+      message: "a DatabaseRole may not set createdb: that attribute is the platform's to grant"
+      reason: Forbidden
+    - expression: "variables.prefix != '' || !has(object.spec.inRoles) || object.spec.inRoles.all(r, !r.startsWith('pg_'))"
+      message: "a DatabaseRole may not be a member of a pg_* predefined role: pg_read_all_data and pg_write_all_data reach every database of the cluster"
+      reason: Forbidden
+    - expression: "variables.prefix == '' || (object.spec.name in variables.exempt ? object.metadata.name == object.spec.cluster.name + '-' + object.spec.name.replace('_', '-') : object.spec.name.startsWith(variables.prefix))"
+      message: "in this namespace a DatabaseRole's spec.name must start with the namespace's role prefix; a platform or people role name is only valid on the object named <cluster>-<role name with - for _>"
+      reason: Forbidden
+    - expression: "variables.prefix == '' || !has(object.spec.inRoles) || object.spec.inRoles.all(r, object.spec.name in variables.exempt ? (r.startsWith(variables.prefix) || r in variables.owners || (r == 'pg_read_all_data' && variables.people != '' && object.spec.name == variables.people + '_read')) : (r.startsWith(variables.prefix) && !(r in variables.platform)))"
+      message: "in this namespace a DatabaseRole may be a member of roles under the namespace's role prefix only, and never of a platform role; a platform or people role may also be a member of the listed owner roles, and only the people read role of pg_read_all_data"
+      reason: Forbidden
+
+---
+# Source: cnpg-platform/templates/database-role-guard.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cnpg-database-role-guard
+  labels:
+    app.kubernetes.io/name: cnpg-platform
+    app.kubernetes.io/instance: cnpg-platform
+    app.kubernetes.io/managed-by: Helm
+spec:
+  policyName: cnpg-database-role-guard
+  validationActions:
+    - Deny
+  paramRef:
+    name: pg-role-guard-params
+    namespace: platform
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        example.com/tenant: "true"
+    objectSelector:
+      matchExpressions:
+        - key: cnpg-cluster/people
+          operator: DoesNotExist

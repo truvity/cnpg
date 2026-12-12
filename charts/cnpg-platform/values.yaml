@@ -211,5 +211,35 @@ admission:
     forbidPredefinedRoles: false
     # A label whose presence exempts a DatabaseRole from the policy (the
     # cnpg-cluster chart's people roles carry cnpg-cluster/people). Empty =
-    # no exemption.
+    # no exemption. The label bypasses EVERY rule of the guard, the attribute
+    # pins included, and a product can set it on its own object: unset it
+    # once every namespace the guard covers has a `namespaces` entry, whose
+    # exact-name exemption needs no label.
     exemptLabel: ""
+    # Namespaces that opted in to the name and membership rules, keyed by
+    # namespace NAME (no Namespace label is read). Empty (default) renders
+    # no ConfigMap, parameter or rule: the policy is exactly the one above.
+    # A namespace with no entry is covered by the attribute pins and
+    # forbidPredefinedRoles only. The binding's namespaceSelector must still
+    # select the namespace, or its entry has no effect.
+    #
+    # With an entry, a DatabaseRole there must have a spec.name starting with
+    # `prefix`, and every role in inRoles must start with it. The exceptions
+    # are exact names: the `platformNames` and the three roles
+    # <people>_admin, _observer and _read. Those must sit on their canonical
+    # object, named <cluster>-<role with - for _>, may be a member of the
+    # `ownerNames` roles, and only <people>_read may be a member of
+    # pg_read_all_data. Admission cannot tell a platform's object from a
+    # product's, so a product that updates a canonical object is not stopped
+    # here (the rule keeps it from taking the name on another object).
+    namespaces: {}
+    #  url-shortener:
+    #    prefix: url_shortener_                  required, ends in "_"
+    #    people: shared_url_shortener_internal   optional people scope
+    #    platformNames: [primary_owner]          optional
+    #    ownerNames: [primary_owner]             optional
+    # The ConfigMap those entries are rendered into. Empty namespace = the
+    # release namespace. A missing ConfigMap denies the request (fail closed).
+    params:
+      name: cnpg-database-role-guard-params
+      namespace: ""
