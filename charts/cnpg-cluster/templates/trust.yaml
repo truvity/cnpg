@@ -101,7 +101,7 @@ whatever the caller writes (RE2 reads ^a|b$ as (^a)|(b$)). */}}
 {{- if regexMatch `[\r\n]` $rolePattern }}
 {{- fail "trust.policy.rolePattern contains a line break, which is not allowed in a CEL single-quoted string" }}
 {{- end }}
-{{- $cnRule = printf "%s || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'^(?:%s)$'))" $cnRule $rolePattern }}
+{{- $cnRule = printf "%s || (!self.startsWith('pg_') && size(bytes(self)) <= 63 && self.matches(r'^(?:%s)$'))" $cnRule $rolePattern }}
 {{- end }}
 ---
 # approver-policy: the ONLY namespace that may request from this
