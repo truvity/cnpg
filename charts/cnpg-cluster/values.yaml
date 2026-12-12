@@ -623,7 +623,7 @@ trust:
     # time (a test cluster whose lanes create their roles at runtime). Empty
     # = no pattern, and the policy renders exactly as without this key. Set,
     # the CN rule gains
-    #   || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'^(?:<pattern>)$'))
+    #   || (!self.startsWith('pg_') && size(bytes(self)) <= 63 && self.matches(r'^(?:<pattern>)$'))
     # so a matching name is still never pg_*, and never longer than 63 bytes
     # (PostgreSQL silently truncates a longer role name). CEL `matches` is an
     # UNANCHORED search, so the render fails unless the pattern starts with ^
