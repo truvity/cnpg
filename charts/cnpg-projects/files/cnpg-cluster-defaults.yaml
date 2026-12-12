@@ -619,6 +619,24 @@ trust:
   policy:
     enabled: null   # unset = false; posture platform: true
     roles: []         # e.g. [my-app, my-owner]
+    # An RE2 regular expression for common names that are not known at render
+    # time (a test cluster whose lanes create their roles at runtime). Empty
+    # = no pattern, and the policy renders exactly as without this key. Set,
+    # the CN rule gains
+    #   || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'<pattern>'))
+    # so a matching name is still never pg_*, and never longer than 63 bytes
+    # (PostgreSQL silently truncates a longer role name). CEL `matches` is an
+    # UNANCHORED search, so the render fails unless the pattern starts with ^
+    # and ends with $ (a trailing \$ is a literal dollar, not the anchor), and
+    # fails on a single quote or a line break (the pattern is a CEL raw string
+    # r'...'). Put an alternation inside a group, ^(?:a|b)$: a top-level
+    # ^a|b$ is anchored at one end of each branch only. streaming_replica
+    # stays in the static list.
+    #   rolePattern: '^[a-z][a-z0-9_]*_(emp_[a-z][a-z0-9]{1,11}|ci_[0-9]{1,12})_(owner|app)$'
+    rolePattern: ""
+    # Upper bound on the lifetime of a certificate this policy approves, as
+    # spec.constraints.maxDuration (a duration such as 24h). Empty = no bound.
+    maxDuration: ""
     # Who asks on behalf of a Certificate: cert-manager itself.
     requester:
       name: cert-manager

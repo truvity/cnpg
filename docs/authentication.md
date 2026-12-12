@@ -30,7 +30,9 @@ Bundle <cluster>-client-ca  ->  Secret <cluster>-client-ca  (ca.crt only, no key
 - The CA key stays in `trust.namespace`; the product namespace can only ask
   the ClusterIssuer for a certificate, and the policy bounds the ask:
   `client auth` usage, a common name in `trust.policy.roles` or
-  `streaming_replica`, ECDSA keys, no SANs.
+  `streaming_replica` (or, for a test cluster whose roles are made at
+  runtime, a name matching the anchored `trust.policy.rolePattern`, never
+  `pg_*` and at most 63 bytes), ECDSA keys, no SANs.
 - PostgreSQL checks the client certificate against `<cluster>-client-ca`,
   which has no key: the operator cannot mint client certificates from it.
   The operator accepts that only when it is also given
