@@ -81,8 +81,8 @@ spec:
     - expression: "variables.prefix == '' || (object.spec.name in variables.exempt ? object.metadata.name == object.spec.cluster.name + '-' + object.spec.name.replace('_', '-') : object.spec.name.startsWith(variables.prefix))"
       message: "in this namespace a DatabaseRole's spec.name must start with the namespace's role prefix; a platform or people role name is only valid on the object named <cluster>-<role name with - for _>"
       reason: Forbidden
-    - expression: "variables.prefix == '' || !has(object.spec.inRoles) || object.spec.inRoles.all(r, r.startsWith(variables.prefix) || (object.spec.name in variables.exempt && (r in variables.owners || (r == 'pg_read_all_data' && variables.people != '' && object.spec.name == variables.people + '_read'))))"
-      message: "in this namespace a DatabaseRole may be a member of roles under the namespace's role prefix only; a platform or people role may also be a member of the listed owner roles, and only the people read role of pg_read_all_data"
+    - expression: "variables.prefix == '' || !has(object.spec.inRoles) || object.spec.inRoles.all(r, object.spec.name in variables.exempt ? (r.startsWith(variables.prefix) || r in variables.owners || (r == 'pg_read_all_data' && variables.people != '' && object.spec.name == variables.people + '_read')) : (r.startsWith(variables.prefix) && !(r in variables.platform)))"
+      message: "in this namespace a DatabaseRole may be a member of roles under the namespace's role prefix only, and never of a platform role; a platform or people role may also be a member of the listed owner roles, and only the people read role of pg_read_all_data"
       reason: Forbidden
     {{- end }}
 ---

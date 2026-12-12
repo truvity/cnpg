@@ -97,10 +97,11 @@ In a namespace with an entry:
   `platformNames` and the three people roles `<people>_admin`, `_observer` and
   `_read`. A role by one of those names is valid only on its canonical object,
   named `<cluster>-<role name with - for _>` (what `cnpg-cluster` renders).
-- Every role in `inRoles` starts with `prefix`. A platform or people role may
-  also be a member of the `ownerNames`, and only `<people>_read` of
-  `pg_read_all_data`. A product role is never a member of a platform role or
-  of any `pg_*` role.
+- Every role in `inRoles` starts with `prefix` and is not one of the
+  `platformNames` (a platform role may sit under the prefix too). A platform or
+  people role may also be a member of the `ownerNames`, and only
+  `<people>_read` of `pg_read_all_data`. A product role is never a member of a
+  platform role or of any `pg_*` role.
 - With `forbidPredefinedRoles`, the blanket `pg_*` rule is replaced by the
   rule above in that namespace and stays as it is in every other.
 

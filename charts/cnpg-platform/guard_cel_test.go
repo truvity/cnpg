@@ -283,6 +283,7 @@ func TestGuardNamespaces_Verdicts(t *testing.T) {
 		{"member of postgres", "shop", databaseRole("shop_x_app", "x", inRoles("postgres")), []string{ruleMember}},
 		{"member of one good and one foreign role", "shop", databaseRole("shop_x_app", "x", inRoles("shop_x_owner", "postgres")), []string{ruleMember}},
 		{"a product role in a platform owner", "shop", databaseRole("shop_x_app", "x", inRoles("primary_owner")), []string{ruleMember}},
+		{"a product role in a platform role under its own prefix", "shop", databaseRole("shop_x_app", "x", inRoles("shop_primary_owner")), []string{ruleMember}},
 		{"member of a pg_ role", "shop", databaseRole("shop_x_app", "x", inRoles("pg_read_all_data")), []string{ruleMember}},
 		{"member of pg_write_all_data", "shop", databaseRole("shop_x_app", "x", inRoles("pg_write_all_data")), []string{ruleMember}},
 
