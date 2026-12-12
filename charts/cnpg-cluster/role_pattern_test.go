@@ -108,14 +108,14 @@ func TestRolePattern_RendersTheRule(t *testing.T) {
 
 	assert.Equal(t,
 		"self in ['my-app', 'app_owner', 'streaming_replica'] || "+
-			"(!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'^(?:"+rolePatternExample+")$'))",
+			"(!self.startsWith('pg_') && size(bytes(self)) <= 63 && self.matches(r'^(?:"+rolePatternExample+")$'))",
 		rule)
 	assert.Equal(t, "the common name must be one of the declared roles, streaming_replica, or match trust.policy.rolePattern", msg)
 
 	// With no static roles the list is just streaming_replica.
 	v := policyValues(map[string]any{"rolePattern": rolePatternExample, "roles": []any{}})
 	rule, _ = cnRule(t, policyOf(t, v))
-	assert.Equal(t, "self in ['streaming_replica'] || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'^(?:"+rolePatternExample+")$'))", rule)
+	assert.Equal(t, "self in ['streaming_replica'] || (!self.startsWith('pg_') && size(bytes(self)) <= 63 && self.matches(r'^(?:"+rolePatternExample+")$'))", rule)
 }
 
 // TestRolePattern_Refused: CEL matches() is an unanchored search, so an
