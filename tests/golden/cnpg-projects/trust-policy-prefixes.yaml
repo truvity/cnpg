@@ -1,0 +1,462 @@
+---
+# Source: cnpg-projects/templates/clusters.yaml
+# approver-policy approves a request only when its requester may `use`
+# a policy that admits it. The requester of a Certificate is
+# cert-manager itself; bound in this namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cnpg-alpha-primary-pg-policy-use
+rules:
+  - apiGroups: ["policy.cert-manager.io"]
+    resources: ["certificaterequestpolicies"]
+    verbs: ["use"]
+    resourceNames: ["cnpg-alpha-primary-pg"]
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+# approver-policy approves a request only when its requester may `use`
+# a policy that admits it. The requester of a Certificate is
+# cert-manager itself; bound in this namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cnpg-beta-primary-pg-policy-use
+rules:
+  - apiGroups: ["policy.cert-manager.io"]
+    resources: ["certificaterequestpolicies"]
+    verbs: ["use"]
+    resourceNames: ["cnpg-beta-primary-pg"]
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cnpg-alpha-primary-pg-policy-use
+  namespace: alpha
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cnpg-alpha-primary-pg-policy-use
+subjects:
+  - kind: ServiceAccount
+    name: cert-manager
+    namespace: cert-manager
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cnpg-beta-primary-pg-policy-use
+  namespace: beta
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cnpg-beta-primary-pg-policy-use
+subjects:
+  - kind: ServiceAccount
+    name: cert-manager
+    namespace: cert-manager
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: cnpg-alpha-primary-pg-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: cnpg-alpha-primary-pg client CA
+  secretName: cnpg-alpha-primary-pg-ca
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Never
+  issuerRef:
+    name: cnpg-alpha-primary-pg-selfsigned
+    kind: Issuer
+    group: cert-manager.io
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: cnpg-beta-primary-pg-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: cnpg-beta-primary-pg client CA
+  secretName: cnpg-beta-primary-pg-ca
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Never
+  issuerRef:
+    name: cnpg-beta-primary-pg-selfsigned
+    kind: Issuer
+    group: cert-manager.io
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+# approver-policy: the ONLY namespace that may request from this
+# ClusterIssuer is alpha, for client-auth certificates
+# whose CN is one of the roles below (or streaming_replica), ECDSA only.
+# Anything else is denied, including DNS/IP/URI/email SANs.
+apiVersion: policy.cert-manager.io/v1alpha1
+kind: CertificateRequestPolicy
+metadata:
+  name: cnpg-alpha-primary-pg
+spec:
+  allowed:
+    commonName:
+      required: true
+      validations:
+        - rule: "self in ['alpha_owner', 'streaming_replica'] || self.matches('^alpha_[a-z0-9_]+_(owner|app)$')"
+          message: "the common name must be one of the declared roles, streaming_replica, or <prefix>...<owner|app> for a declared role prefix (alpha_)"
+    usages:
+      - client auth
+    isCA: false
+  constraints:
+    privateKey:
+      algorithm: ECDSA
+      minSize: 256
+      maxSize: 521
+  selector:
+    issuerRef:
+      name: cnpg-alpha-primary-pg
+      kind: ClusterIssuer
+      group: cert-manager.io
+    namespace:
+      matchNames:
+        - alpha
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+# approver-policy: the ONLY namespace that may request from this
+# ClusterIssuer is beta, for client-auth certificates
+# whose CN is one of the roles below (or streaming_replica), ECDSA only.
+# Anything else is denied, including DNS/IP/URI/email SANs.
+apiVersion: policy.cert-manager.io/v1alpha1
+kind: CertificateRequestPolicy
+metadata:
+  name: cnpg-beta-primary-pg
+spec:
+  allowed:
+    commonName:
+      required: true
+      validations:
+        - rule: "self in ['beta_owner', 'streaming_replica']"
+          message: "the common name must be one of the declared roles or streaming_replica"
+    usages:
+      - client auth
+    isCA: false
+  constraints:
+    privateKey:
+      algorithm: ECDSA
+      minSize: 256
+      maxSize: 521
+  selector:
+    issuerRef:
+      name: cnpg-beta-primary-pg
+      kind: ClusterIssuer
+      group: cert-manager.io
+    namespace:
+      matchNames:
+        - beta
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: primary-pg
+  namespace: alpha
+spec:
+  instances: 1
+  primaryUpdateStrategy: unsupervised
+  primaryUpdateMethod: switchover
+  enableSuperuserAccess: false
+  # Explicit on both postures: CNPG defaults enablePDB to true, so a
+  # devel single-instance cluster would otherwise get a primary PDB
+  # with 0 allowed disruptions and block node drains until the node
+  # pool's force-drain deadline (devel = no PDB).
+  enablePDB: false
+  # The Kubernetes Lease the primary holds and renews (CloudNativePG 1.30+).
+  # The holder writes it every retryPeriodSeconds, so the audit log of a
+  # cluster grows by one entry per renewal per database. A replica promotes
+  # only after the lease has gone unrenewed for leaseDurationSeconds.
+  primaryLease:
+    leaseDurationSeconds: 60
+    renewDeadlineSeconds: 40
+    retryPeriodSeconds: 15
+  postgresql:
+    parameters:
+      synchronous_commit: "off" # devel: fsync stays ON; test suites fly
+      shared_buffers: "64MB"
+    pg_hba:
+      - hostssl all alpha_owner all scram-sha-256
+      - hostssl all shared_alpha_admin,shared_alpha_observer,shared_alpha_read all cert clientname=DN map=people
+      - hostssl all all all cert
+    pg_ident:
+      - people "/^CN=[^,\\]+,OU=(shared_alpha_admin|shared_alpha_observer|shared_alpha_read)$" \1
+      - people "/^OU=(shared_alpha_admin|shared_alpha_observer|shared_alpha_read),CN=[^,\\]+$" \1
+
+  storage:
+    size: 2Gi
+    storageClass: cnpg-gp3-delete
+    resizeInUseVolumes: true
+  resources:
+    limits:
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+  affinity:
+
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          cnpg.io/cluster: primary-pg
+  bootstrap:
+    initdb:
+      database: alpha
+      owner: alpha_owner
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: primary-pg
+  namespace: beta
+spec:
+  instances: 1
+  primaryUpdateStrategy: unsupervised
+  primaryUpdateMethod: switchover
+  enableSuperuserAccess: false
+  # Explicit on both postures: CNPG defaults enablePDB to true, so a
+  # devel single-instance cluster would otherwise get a primary PDB
+  # with 0 allowed disruptions and block node drains until the node
+  # pool's force-drain deadline (devel = no PDB).
+  enablePDB: false
+  # The Kubernetes Lease the primary holds and renews (CloudNativePG 1.30+).
+  # The holder writes it every retryPeriodSeconds, so the audit log of a
+  # cluster grows by one entry per renewal per database. A replica promotes
+  # only after the lease has gone unrenewed for leaseDurationSeconds.
+  primaryLease:
+    leaseDurationSeconds: 60
+    renewDeadlineSeconds: 40
+    retryPeriodSeconds: 15
+  postgresql:
+    parameters:
+      synchronous_commit: "off" # devel: fsync stays ON; test suites fly
+      shared_buffers: "64MB"
+    pg_hba:
+      - hostssl all beta_owner all scram-sha-256
+      - hostssl all shared_beta_admin,shared_beta_observer,shared_beta_read all cert clientname=DN map=people
+      - hostssl all all all cert
+    pg_ident:
+      - people "/^CN=[^,\\]+,OU=(shared_beta_admin|shared_beta_observer|shared_beta_read)$" \1
+      - people "/^OU=(shared_beta_admin|shared_beta_observer|shared_beta_read),CN=[^,\\]+$" \1
+
+  storage:
+    size: 2Gi
+    storageClass: cnpg-gp3-delete
+    resizeInUseVolumes: true
+  resources:
+    limits:
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+  affinity:
+
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          cnpg.io/cluster: primary-pg
+  bootstrap:
+    initdb:
+      database: beta
+      owner: beta_owner
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+# Cluster-scoped, so the product namespace can neither read the CA key
+# (it lives in cert-manager) nor sign with it: it can only ask, and the
+# policy below decides.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: cnpg-alpha-primary-pg
+spec:
+  ca:
+    secretName: cnpg-alpha-primary-pg-ca
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+# Cluster-scoped, so the product namespace can neither read the CA key
+# (it lives in cert-manager) nor sign with it: it can only ask, and the
+# policy below decides.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: cnpg-beta-primary-pg
+spec:
+  ca:
+    secretName: cnpg-beta-primary-pg-ca
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: primary-pg-alpha
+  namespace: alpha
+spec:
+  name: alpha
+  owner: alpha_owner
+  ensure: present
+  cluster:
+    name: primary-pg
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: primary-pg-beta
+  namespace: beta
+spec:
+  name: beta
+  owner: beta_owner
+  ensure: present
+  cluster:
+    name: primary-pg
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: primary-pg-shared-alpha-observer
+  namespace: alpha
+  labels:
+    cnpg-cluster/people: observer
+spec:
+  cluster:
+    name: primary-pg
+  name: shared_alpha_observer
+  ensure: present
+  login: true
+  databaseRoleReclaimPolicy: retain
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: primary-pg-shared-alpha-read
+  namespace: alpha
+  labels:
+    cnpg-cluster/people: read
+spec:
+  cluster:
+    name: primary-pg
+  name: shared_alpha_read
+  ensure: present
+  login: true
+  inRoles:
+    - pg_read_all_data
+  databaseRoleReclaimPolicy: retain
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: primary-pg-shared-beta-admin
+  namespace: beta
+  labels:
+    cnpg-cluster/people: admin
+spec:
+  cluster:
+    name: primary-pg
+  name: shared_beta_admin
+  ensure: present
+  login: true
+  inRoles:
+    - beta_owner
+  databaseRoleReclaimPolicy: retain
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: primary-pg-shared-beta-observer
+  namespace: beta
+  labels:
+    cnpg-cluster/people: observer
+spec:
+  cluster:
+    name: primary-pg
+  name: shared_beta_observer
+  ensure: present
+  login: true
+  databaseRoleReclaimPolicy: retain
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: primary-pg-shared-beta-read
+  namespace: beta
+  labels:
+    cnpg-cluster/people: read
+spec:
+  cluster:
+    name: primary-pg
+  name: shared_beta_read
+  ensure: present
+  login: true
+  inRoles:
+    - pg_read_all_data
+  databaseRoleReclaimPolicy: retain
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+# The root of this database's client trust: a self-signed issuer whose
+# only job is to sign the CA below.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: cnpg-alpha-primary-pg-selfsigned
+  namespace: cert-manager
+spec:
+  selfSigned: {}
+
+---
+# Source: cnpg-projects/templates/clusters.yaml
+# The root of this database's client trust: a self-signed issuer whose
+# only job is to sign the CA below.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: cnpg-beta-primary-pg-selfsigned
+  namespace: cert-manager
+spec:
+  selfSigned: {}

@@ -349,11 +349,13 @@ Per-database client trust; the platform installs the chart once per cluster. Eve
 | `trust.ca.duration` / `.renewBefore` | string | `87600h` / unset | CA lifetime. |
 | `trust.policy.enabled` | bool | `false` | Renders an approver-policy `CertificateRequestPolicy` (only the database namespace, `client auth` only, CN in `roles` plus `streaming_replica`, ECDSA only) and the `ClusterRole` + `RoleBinding` that let the requester `use` it. |
 | `trust.policy.roles` | []string | `[]` | Common names admitted. Names starting `pg_` are refused. |
+| `trust.policy.rolePrefixes` | []string | `[]` | Role-name prefixes admitted besides `roles`: a common name `<prefix><anything>_owner` or `_app` is approved (one anchored `\|\|` branch per prefix). For the roles a product declares in its own namespace. Each ends in `_`; `pg_` is refused; needs `enabled`. Empty = today's rule. |
 | `trust.policy.requester.name` / `.namespace` | string | `cert-manager` / `cert-manager` | The ServiceAccount that requests on behalf of a `Certificate`; bound in the database namespace only. |
 | `trust.bundle.enabled` | bool | `false` | Renders a trust-manager `Bundle` delivering `<clusterName>-client-ca` (key `ca.crt`, label `cnpg.io/reload`) into the database namespace. A `Bundle` is cluster-scoped and its Secret shares its name, so the cluster name must be unique across namespaces. |
 | `trust.bundle.extraCertificates` | []string (PEM) | `[]` | Extra roots in the bundle, e.g. a people root. |
 | `replication.enabled` | bool | `false` | Renders a `Certificate` (CN `streaming_replica`, `client auth`) from the ClusterIssuer and sets `certificates.clientCASecret: <clusterName>-client-ca` and `replicationTLSSecret` (the Secret name below) on the Cluster. |
 | `replication.secretName` | string | `""` | Secret the replication `Certificate` writes. Empty = `<clusterName>-replication-tls`, which never collides with the operator's own `<clusterName>-replication`, `-ca` or `-server`. See `docs/adoption.md`. |
+| `peopleAdmin.render` | bool | `true` | `false` skips the `{peopleProject}_admin` DatabaseRole only; the hba line, the pg_ident rules and the observer and read roles are unchanged. For a cluster whose admin role another release declares. |
 | `peopleOwners` | []string | `[]` | The roles the people admin role (`{peopleProject}_admin`) is a member of: the owners of the cluster's databases. Empty = `[bootstrap.initdb.owner]`. `pg_*` is refused. The three people roles carry the label `cnpg-cluster/people: <level>`. |
 | `people[].email` / `.role` | string | `[]` | A row of the `people` pg_ident map and the database role the person may connect as. Roles starting `pg_` are refused. Non-empty `people` adds `hostssl all <roles> all cert map=people` before the catch-all. |
 

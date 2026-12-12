@@ -1,0 +1,7 @@
+clusterName: pg
+namespace: app
+profile: devel
+trust:
+  policy:
+    enabled: false
+    rolePrefixes: [url_shortener_]

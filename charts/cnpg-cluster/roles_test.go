@@ -215,3 +215,50 @@ func TestPlatformIngress(t *testing.T) {
 	assert.Contains(t, s, "port: 8000")
 	assert.Contains(t, s, "app.kubernetes.io/name: cnpg-database-grants")
 }
+
+// TestRoles_PeopleAdminRender: peopleAdmin.render false skips the admin
+// DatabaseRole alone (a cluster whose admin another release declares); the
+// hba line and the pg_ident rules still name it, the observer and read roles
+// are unchanged, and the default renders all three.
+func TestRoles_PeopleAdminRender(t *testing.T) {
+	base := func(admin map[string]any) map[string]any {
+		v := map[string]any{
+			"clusterName":   "primary-pg",
+			"profile":       "devel",
+			"namespace":     "shared-x",
+			"peopleProject": "shared_x",
+			"peopleOwners":  []any{"x_primary_owner"},
+			"bootstrap":     map[string]any{"initdb": map[string]any{"database": "placeholder", "owner": "placeholder"}},
+		}
+		if admin != nil {
+			v["peopleAdmin"] = admin
+		}
+
+		return v
+	}
+
+	names := func(docs map[string][]map[string]any) []string {
+		var got []string
+		for _, d := range docs["DatabaseRole"] {
+			got = append(got, d["spec"].(map[string]any)["name"].(string))
+		}
+
+		return got
+	}
+
+	for name, admin := range map[string]map[string]any{"unset": nil, "empty": {}, "true": {"render": true}} {
+		docs, err := renderDocs(t, base(admin))
+		require.NoError(t, err, name)
+		assert.Equal(t, []string{"shared_x_admin", "shared_x_observer", "shared_x_read"}, names(docs), name)
+	}
+
+	docs, err := renderDocs(t, base(map[string]any{"render": false}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"shared_x_observer", "shared_x_read"}, names(docs))
+
+	hba := field(docs["Cluster"][0], "spec", "postgresql", "pg_hba").([]any)
+	assert.Contains(t, hba, "hostssl all shared_x_admin,shared_x_observer,shared_x_read all cert clientname=DN map=people")
+
+	_, err = renderDocs(t, base(map[string]any{"render": "no"}))
+	require.Error(t, err, "a non-boolean is refused by the schema")
+}

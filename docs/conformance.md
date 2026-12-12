@@ -57,6 +57,7 @@ kept in the same scratch directory. Everything is pinned in
 | 1 | `TestClientAuthentication/1…` | A role certificate from the per-database CA logs in with `sslmode=verify-full`, from a pod configured by the `cnpg-client` helpers; the server sees the certificate's subject. |
 | 2 | `TestClientAuthentication/2…` | The same common name from another CA is refused (`unknown ca`). |
 | 3 | `TestApproval/3a…`, `3b…` | approver-policy refuses a request for the ClusterIssuer from another namespace, and a common name outside the allow-list; nothing is issued. |
+| 3c | `TestApproval/3c…` | With `trust.policy.rolePrefixes: [pfx_]`, a common name `pfx_x_owner` is approved and issued; `pfx_x_admin` and `other_x_owner` are denied and nothing is issued for them. |
 | 4 | `TestApproval/4…` | The admission policy refuses a `DatabaseRole` with `superuser: true` in a product namespace, and admits the same role without it. |
 | 5 | `TestReplication/5…` | With `clientCASecret` holding no `ca.key` and our `replicationTLSSecret`, two instances are ready, the replica streams as `streaming_replica`, and data reaches it. |
 | 6 | `TestReplication/6…` | After a forced renewal the new server certificate is served and no instance restarted: same pod UIDs, same restart counts, same postmaster start time. This relies on the `cnpg.io/reload` label. |
