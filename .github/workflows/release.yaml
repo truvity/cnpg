@@ -97,7 +97,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.23.0
+          node-version: 24.24.0
           registry-url: https://npm.pkg.github.com
           scope: "@truvity"
       - name: Build, test and publish
@@ -144,7 +144,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.23.0
+          node-version: 24.24.0
       - name: Build, test and pack
         env:
           TAG: ${{ github.ref_name }}
@@ -185,7 +185,7 @@ jobs:
           path: ${{ runner.temp }}/npm-tarball
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.23.0
+          node-version: 24.24.0
       - uses: truvity/ci-actions/publish-npm@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           version: ${{ github.ref_name }}
