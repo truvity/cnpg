@@ -45,7 +45,7 @@ spec:
     commonName:
       required: true
       validations:
-        - rule: "self in ['my-app', 'app_owner', 'streaming_replica'] || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'^[a-z][a-z0-9_]*_(emp_[a-z][a-z0-9]{1,11}|ci_[0-9]{1,12})_(owner|app)$'))"
+        - rule: "self in ['my-app', 'app_owner', 'streaming_replica'] || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'^(?:^[a-z][a-z0-9_]*_(emp_[a-z][a-z0-9]{1,11}|ci_[0-9]{1,12})_(owner|app)$)$'))"
           message: "the common name must be one of the declared roles, streaming_replica, or match trust.policy.rolePattern"
     usages:
       - client auth

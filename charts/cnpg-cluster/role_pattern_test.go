@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -107,14 +108,14 @@ func TestRolePattern_RendersTheRule(t *testing.T) {
 
 	assert.Equal(t,
 		"self in ['my-app', 'app_owner', 'streaming_replica'] || "+
-			"(!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'"+rolePatternExample+"'))",
+			"(!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'^(?:"+rolePatternExample+")$'))",
 		rule)
 	assert.Equal(t, "the common name must be one of the declared roles, streaming_replica, or match trust.policy.rolePattern", msg)
 
 	// With no static roles the list is just streaming_replica.
 	v := policyValues(map[string]any{"rolePattern": rolePatternExample, "roles": []any{}})
 	rule, _ = cnRule(t, policyOf(t, v))
-	assert.Equal(t, "self in ['streaming_replica'] || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'"+rolePatternExample+"'))", rule)
+	assert.Equal(t, "self in ['streaming_replica'] || (!self.startsWith('pg_') && size(self) <= 63 && self.matches(r'^(?:"+rolePatternExample+")$'))", rule)
 }
 
 // TestRolePattern_Refused: CEL matches() is an unanchored search, so an
@@ -152,4 +153,48 @@ func TestPolicyMaxDuration(t *testing.T) {
 	unset := policyOf(t, policyValues(nil))
 	_, has := field(unset, "spec", "constraints").(map[string]any)["maxDuration"]
 	assert.False(t, has)
+}
+
+// TestRolePattern_RenderedRegexIsAnchoredPerBranch compiles the regex exactly
+// as the rendered CEL rule carries it (RE2, the engine CEL matches() uses) and
+// checks what it admits. The pg_ prefix is refused by the rule's separate
+// !self.startsWith('pg_') clause, not by the regex, so the regex alone still
+// matches a pg_ name.
+func TestRolePattern_RenderedRegexIsAnchoredPerBranch(t *testing.T) {
+	re := regexp.MustCompile(`self\.matches\(r'(.*)'\)\)$`)
+
+	compiled := func(pattern string) *regexp.Regexp {
+		t.Helper()
+
+		rule, _ := cnRule(t, policyOf(t, policyValues(map[string]any{"rolePattern": pattern})))
+		m := re.FindStringSubmatch(rule)
+		require.Len(t, m, 2, "rule: %s", rule)
+
+		return regexp.MustCompile(m[1])
+	}
+
+	check := func(r *regexp.Regexp, want map[string]bool) {
+		t.Helper()
+
+		for name, ok := range want {
+			assert.Equal(t, ok, r.MatchString(name), "%q against %s", name, r)
+		}
+	}
+
+	check(compiled(rolePatternExample), map[string]bool{
+		"us_ci_42_owner": true,
+		// "xus_ci_42_owner" is a legitimate match: [a-z][a-z0-9_]* takes "xus".
+		// A leading character outside that class is what an unanchored search
+		// would have skipped over.
+		"xus_ci_42_owner":  true,
+		"-us_ci_42_owner":  false,
+		"us_ci_42_owner-x": false,
+		"us_ci_42_ownerx":  false,
+		// matches the regex; the CEL !startsWith('pg_') clause refuses it.
+		"pg_x_ci_1_app": true,
+	})
+
+	// A bare top-level alternation: RE2 reads ^a|b$ as (^a)|(b$), which
+	// alone would admit xb and ax. The chart's wrapper anchors both branches.
+	check(compiled(`^a|b$`), map[string]bool{"a": true, "b": true, "xb": false, "ax": false})
 }
