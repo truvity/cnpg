@@ -4,7 +4,7 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
-## Unreleased
+## v2.52.0
 
 - **Added (chart `cnpg-cluster`, and `cnpg-projects` by generation): `trust.policy.rolePattern` and `trust.policy.maxDuration` on the client approver policy.** `rolePattern` is an RE2 regular expression for common names that are not known at render time, such as the per-lane roles a test cluster creates at runtime. Set, the policy's common-name rule gains `|| (!self.startsWith('pg_') && size(bytes(self)) <= 63 && self.matches(r'^(?:<pattern>)$'))` after the static list (the chart wraps the pattern, so every top-level alternative is anchored: RE2 reads a bare `^a|b$` as `(^a)|(b$)`), and its message names the pattern; a name must still not start with `pg_` and is capped at 63 bytes, because PostgreSQL silently truncates a longer role name. The render fails unless the pattern starts with `^` and ends with `$` (CEL `matches` is an unanchored search, so an unanchored pattern would admit every name that merely contains a match), and fails on a single quote or a line break, which would break the CEL raw string. `streaming_replica` stays in the static list only. `maxDuration` renders `spec.constraints.maxDuration` on the same policy. **No default change:** both keys are empty by default and unset renders nothing, so every existing render is byte for byte what it was. New tests `TestRolePattern_UnsetIsByteIdentical`, `TestRolePattern_RendersTheRule`, `TestRolePattern_Refused`, `TestPolicyMaxDuration`, the golden case `trust-policy-pattern` and three negative fixtures under `tests/invalid/cnpg-cluster/`.
 
