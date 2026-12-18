@@ -1,0 +1,20 @@
+# A shared cluster in a tenant namespace whose baseline isolates every pod:
+# the platform's ingress (the operator, the instances, the grants Jobs) and
+# the platform's egress (the instances, the object store on 443 outside the
+# private and link-local ranges) both on.
+clusterName: shop-pg
+namespace: shop
+profile: prod
+posture: platform
+labels:
+  example.com/project: shop
+bootstrap:
+  initdb: {database: shop, owner: shop}
+peopleProject: shop
+serverTLS:
+  existingSecret: shop-pg-server-tls
+  existingCASecret: shop-pg-server-ca
+platformIngress:
+  enabled: true
+platformEgress:
+  enabled: true

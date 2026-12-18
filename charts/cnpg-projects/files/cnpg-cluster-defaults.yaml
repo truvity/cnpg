@@ -548,6 +548,21 @@ platformIngress:
   enabled: false
   operatorNamespace: cnpg-system
 
+# The platform's egress policy from the instances (templates/
+# platform-egress-networkpolicy.yaml): the cluster's own instances (5432,
+# 8000: replication, pg_rewind, join) and TCP 443 to any address outside
+# `except` (the object store: WAL archive and base backups). DNS and the
+# Kubernetes API server are NOT here: they are the namespace baseline's. Turn
+# it on for a cluster in a namespace whose baseline already isolates egress;
+# elsewhere, listing Egress would leave the instances without DNS.
+platformEgress:
+  enabled: false
+  except:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 169.254.0.0/16
+
 monitoring:
   podMonitor:
     # Render the PodMonitor when the PodMonitor API is served.
