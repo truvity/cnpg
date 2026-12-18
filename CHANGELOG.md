@@ -4,6 +4,16 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## Unreleased
+
+- **Added (chart `cnpg-cluster`, and `cnpg-projects` by generation): `platformEgress`, the platform's egress policy from a cluster's instances, the counterpart of `platformIngress`.**
+  - **What it renders.** On, the chart renders the NetworkPolicy `<clusterName>-platform-egress`. It selects `cnpg.io/cluster: <clusterName>` and lists Egress only.
+  - **What it allows.** The cluster's own instances on 5432 and 8000 (streaming replication, `pg_rewind`, the join of a replica). TCP 443 to `0.0.0.0/0` outside `except`, for the object store (WAL archive and base backups).
+  - **The `except` default.** `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `169.254.0.0/16`. The schema takes IPv4 ranges only.
+  - **What it leaves out.** DNS and the Kubernetes API server: the namespace's baseline names those. Turn it on only in a namespace whose baseline already isolates egress; elsewhere, listing Egress would leave the instances without DNS.
+  - **No default change.** It is off by default, and every existing render is byte for byte what it was.
+  - **Tests.** New tests `TestPlatformEgress` and `TestPlatformEgressExcept`, and the golden case `platform-network` (`platformIngress` and `platformEgress` on, which `cnpg-projects` must render identically).
+
 ## v2.52.0
 
 - **Added (chart `cnpg-cluster`, and `cnpg-projects` by generation): `trust.policy.rolePattern` and `trust.policy.maxDuration` on the client approver policy.** `rolePattern` is an RE2 regular expression for common names that are not known at render time, such as the per-lane roles a test cluster creates at runtime. Set, the policy's common-name rule gains `|| (!self.startsWith('pg_') && size(bytes(self)) <= 63 && self.matches(r'^(?:<pattern>)$'))` after the static list (the chart wraps the pattern, so every top-level alternative is anchored: RE2 reads a bare `^a|b$` as `(^a)|(b$)`), and its message names the pattern; a name must still not start with `pg_` and is capped at 63 bytes, because PostgreSQL silently truncates a longer role name. The render fails unless the pattern starts with `^` and ends with `$` (CEL `matches` is an unanchored search, so an unanchored pattern would admit every name that merely contains a match), and fails on a single quote or a line break, which would break the CEL raw string. `streaming_replica` stays in the static list only. `maxDuration` renders `spec.constraints.maxDuration` on the same policy. **No default change:** both keys are empty by default and unset renders nothing, so every existing render is byte for byte what it was. New tests `TestRolePattern_UnsetIsByteIdentical`, `TestRolePattern_RendersTheRule`, `TestRolePattern_Refused`, `TestPolicyMaxDuration`, the golden case `trust-policy-pattern` and three negative fixtures under `tests/invalid/cnpg-cluster/`.
