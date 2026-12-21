@@ -4,7 +4,7 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
-## Unreleased
+## v2.52.1
 
 - **Added (chart `cnpg-cluster`, and `cnpg-projects` by generation): `platformEgress`, the platform's egress policy from a cluster's instances, the counterpart of `platformIngress`.**
   - **What it renders.** On, the chart renders the NetworkPolicy `<clusterName>-platform-egress`. It selects `cnpg.io/cluster: <clusterName>` and lists Egress only.
