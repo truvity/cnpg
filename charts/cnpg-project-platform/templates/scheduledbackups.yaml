@@ -4,6 +4,8 @@ true (first base backup on creation; the operator ignores it once the
 ScheduledBackup has run); `immediate: false` on an entry leaves it out.
 `name` defaults to <clusterName>-scheduled-backup and `objectStoreName` to
 <clusterName>-objectstore, the name the cnpg-cluster chart gives its store.
+`target` defaults to primary (a backup from a standby of a quiet database is
+not restorable until the next WAL switch; docs/reference.md, backup.target).
 argocd.scheduledBackupSyncWave is the sync-wave annotation, under the
 entry's own. */}}
 {{- $seen := dict }}
@@ -28,6 +30,7 @@ spec:
   immediate: true
   {{- end }}
   backupOwnerReference: self
+  target: {{ $b.target | default "primary" }}
   method: plugin
   cluster:
     name: {{ $cluster }}

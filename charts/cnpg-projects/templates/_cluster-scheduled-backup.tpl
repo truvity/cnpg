@@ -13,6 +13,7 @@ spec:
   immediate: true
   {{- end }}
   backupOwnerReference: self
+  target: {{ $backup.target }}
   cluster:
     name: {{ .Values.clusterName }}
   method: plugin

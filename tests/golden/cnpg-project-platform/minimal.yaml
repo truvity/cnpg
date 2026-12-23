@@ -78,6 +78,7 @@ spec:
   schedule: "0 0 2 * * *"
   immediate: true
   backupOwnerReference: self
+  target: primary
   method: plugin
   cluster:
     name: example-pg

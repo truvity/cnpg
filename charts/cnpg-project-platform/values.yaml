@@ -54,6 +54,7 @@ scheduledBackups: []
 #    objectStoreName: example-objectstore default {clusterName}-objectstore
 #    schedule: "0 0 2 * * *"            six-field cron, seconds first (default "0 0 2 * * *")
 #    immediate: true                    first base backup on creation (default true; false leaves it out)
+#    target: primary                    primary or prefer-standby (default primary)
 #    labels: {}
 #    annotations: {}
 #    enabled: true
