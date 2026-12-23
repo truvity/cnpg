@@ -4,7 +4,7 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
-## Unreleased
+## v2.53.0
 
 - **Fixed (charts `cnpg-cluster`, `cnpg-projects` and `cnpg-project-platform`): scheduled base backups are taken from the primary, so a completed backup of a quiet database is restorable.** Before, the `ScheduledBackup` named no target and the operator took it from a standby.
   - **What went wrong.** A base backup needs the WAL up to its end. PostgreSQL switches and archives that last segment itself only when the backup runs on the primary. From a standby of a database with no writes, the segment stayed unarchived until the next write, the `Backup` read `completed`, and a restore failed with `WAL ends before end of online backup`. A restore drill found it.
