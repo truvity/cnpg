@@ -121,6 +121,16 @@ backup:
   # plugin) right after such a bump, or the new server directory holds WAL
   # with no base backup until the next scheduled run.
   immediate: true
+  # target: the instance a scheduled base backup is taken from, primary or
+  # prefer-standby (the operator's own default). A backup is restorable only
+  # with the WAL up to its end. On the primary, pg_backup_stop switches the
+  # WAL segment and waits until it is archived. On a standby it can do
+  # neither: on a quiet database the last segment is not archived until the
+  # next write, which may be days away, while the Backup already reads
+  # completed, and a restore fails with "WAL ends before end of online
+  # backup". prefer-standby moves the read load off the primary: use it only
+  # for a database that writes all the time.
+  target: primary
   # retentionDays is the FUNCTIONAL PITR window (plugin-pruned). A
   # bucket lifecycle rule, if the platform sets one, is only a backstop
   # for what the plugin fails to prune — it must outlive this window.

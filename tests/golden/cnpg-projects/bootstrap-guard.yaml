@@ -315,6 +315,7 @@ spec:
   schedule: "0 0 2 * * *"
   immediate: true
   backupOwnerReference: self
+  target: primary
   cluster:
     name: alpha-pg
   method: plugin
@@ -334,6 +335,7 @@ spec:
   schedule: "0 0 2 * * *"
   immediate: true
   backupOwnerReference: self
+  target: primary
   cluster:
     name: beta-pg
   method: plugin

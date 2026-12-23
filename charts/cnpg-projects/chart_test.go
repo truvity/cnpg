@@ -98,11 +98,13 @@ func TestScheduledBackupImmediate(t *testing.T) {
 	objs := objects(t, ".", `
 scheduledBackups:
   - {name: a, namespace: app, clusterName: app-pg, objectStoreName: o}
-  - {name: b, namespace: app, clusterName: app-pg, objectStoreName: o, immediate: false}
+  - {name: b, namespace: app, clusterName: app-pg, objectStoreName: o, immediate: false, target: prefer-standby}
 `)
 	spec := func(n string) map[string]any { return objs["ScheduledBackup/"+n]["spec"].(map[string]any) }
 	assert.Equal(t, true, spec("a")["immediate"])
 	assert.NotContains(t, spec("b"), "immediate")
+	assert.Equal(t, "primary", spec("a")["target"])
+	assert.Equal(t, "prefer-standby", spec("b")["target"])
 }
 
 const rootPEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"

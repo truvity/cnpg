@@ -49,6 +49,7 @@
           "objectStoreName": { "$ref": "#/definitions/k8sName" },
           "schedule": { "type": "string", "description": "Six-field cron, seconds first.", "pattern": "^\\S+( \\S+){5}$" },
           "immediate": { "type": "boolean", "description": "Take the first base backup on creation (default true)." },
+          "target": { "type": "string", "enum": ["primary", "prefer-standby"], "description": "Instance the base backup is taken from (default primary)." },
           "labels": { "$ref": "#/definitions/stringMap" },
           "annotations": { "$ref": "#/definitions/stringMap" },
           "enabled": { "type": "boolean" }

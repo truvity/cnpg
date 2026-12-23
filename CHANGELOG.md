@@ -6,6 +6,12 @@ upgrade is expected to clear.
 
 ## Unreleased
 
+- **Fixed (charts `cnpg-cluster`, `cnpg-projects` and `cnpg-project-platform`): scheduled base backups are taken from the primary, so a completed backup of a quiet database is restorable.** Before, the `ScheduledBackup` named no target and the operator took it from a standby.
+  - **What went wrong.** A base backup needs the WAL up to its end. PostgreSQL switches and archives that last segment itself only when the backup runs on the primary. From a standby of a database with no writes, the segment stayed unarchived until the next write, the `Backup` read `completed`, and a restore failed with `WAL ends before end of online backup`. A restore drill found it.
+  - **What changes in a render.** Every `ScheduledBackup` gains `target: primary`. The base backup's read load moves to the primary; it runs once a day by default.
+  - **To keep the old behaviour**, set `backup.target: prefer-standby` (`scheduledBackups[].target` in the platform charts), for a large database that writes all the time.
+  - **Backups already taken from a standby** become restorable at the next WAL switch on the primary: any write followed by `archive_timeout`, or `select pg_switch_wal()`.
+
 - **Added (chart `cnpg-cluster`, and `cnpg-projects` by generation): `platformEgress`, the platform's egress policy from a cluster's instances, the counterpart of `platformIngress`.**
   - **What it renders.** On, the chart renders the NetworkPolicy `<clusterName>-platform-egress`. It selects `cnpg.io/cluster: <clusterName>` and lists Egress only.
   - **What it allows.** The cluster's own instances on 5432 and 8000 (streaming replication, `pg_rewind`, the join of a replica). TCP 443 to `0.0.0.0/0` outside `except`, for the object store (WAL archive and base backups).
