@@ -4,7 +4,7 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
-## Unreleased
+## v2.55.0
 
 - **Added (chart `cnpg-monthly-copy`, `cnpgctl monthly-copy`, Go package `pkg/monthly`): one restorable copy per database per month in a long-retention bucket.** A daily CronJob copies, for every month the source archive still holds (and keeps failing for a month that was never copied, until it is listed in `acceptedMissing`), the first completed base backup that can be restored and exactly the WAL from its beginning to its end (server-side S3 copy, `backup.info` last, object sizes verified, with a manifest; an interrupted copy goes on where it stopped). It reads the source with the cluster's restore identity, needs no database access and deletes nothing. An optional alert, `CnpgMonthlyCopyMissing`. Design and restore: `docs/monthly-copy.md`.
 - **Added (chart `cnpg-backup-access`): `restore.monthlyCopy`**, which lets the restore role write and read back one prefix of the monthly bucket. No delete right.
