@@ -10,6 +10,7 @@ five commands:
 | `guard stuck-reload` | **yes**, but only `SELECT pg_reload_conf()` in the instance pods of one `Cluster` (an `exec`) and one `Event` | reloads the configuration of every instance of a `Cluster` stuck by cloudnative-pg#11627 |
 | `drill` | **yes**: it creates and deletes one `Cluster` and one `ObjectStore`, and writes one `ConfigMap`, in the drill namespace | a restore drill of a cluster's archive |
 | `drill-metrics` | never | serves the recorded drill results as metrics |
+| `monthly-copy` | **yes**: only objects in the destination bucket | keeps one restorable base backup a month |
 
 Install: the `cnpgctl_<version>_<os>_<arch>.tar.gz` archive of a release
 (linux and darwin, amd64 and arm64; `checksums.txt` alongside), the image
@@ -147,7 +148,7 @@ most one key per sub-directory, so `s3:ListBucket` on the bucket is all it
 needs. `--region` defaults to the SDK's own (`AWS_REGION`) and is required when there is none;
 `--endpoint` addresses an S3-compatible store path-style.
 
-The chart runs it as a hook `Job` under the cluster's read-only restore
+The chart runs it as a hook `Job` under the cluster's restore
 ServiceAccount (`<cluster>-restore`, [backup-access.md](backup-access.md)),
 the identity the restore drill below runs as too, so both run in the one
 `restore.namespace` ([restore-drill.md](restore-drill.md#identity)).
@@ -249,7 +250,7 @@ cnpgctl drill --namespace shop --cluster shop-pg --drill-namespace cnpg-drills [
 
 The explicitly mutating command: a restore drill of the source cluster's
 archive. It creates a one-instance `Cluster` named `<cluster>-restore` (the
-read-only restore ServiceAccount's name) that recovers the whole archive, base
+restore ServiceAccount's name) that recovers the whole archive, base
 backup and every WAL segment, with no recovery target; waits until it is
 promoted and healthy; checks it; deletes it with its `ObjectStore`, pods and
 volume claims; and writes the result to the `ConfigMap`
@@ -313,6 +314,25 @@ deleted or recorded).
 
 In Go: `drill.Run(ctx, drill.Deps{Kube: …}, drill.Options{…})`, with
 `drill.KubeClient` and `drill.PGProber` as the real Kubernetes and SQL sides.
+
+## monthly-copy
+
+Copies a month's first restorable completed base backup of a barman-cloud
+archive, with the WAL that makes it consistent, into a second archive, and checks
+a copy that is already there. Without `--month` it does so for every month up to
+the current one, from the source's oldest base backup or the first month the
+destination knows of, and fails while any of them has no copy. Flags:
+`--source`, `--destination`, `--server-name`, `--region`, `--month`,
+`--accept-missing` (repeatable: a month whose loss no longer fails the run),
+`--endpoint-url`. It writes only to the destination and deletes
+nothing. To backfill one month that the source still holds:
+
+```sh
+cnpgctl monthly-copy --source=s3://<bucket>/<prefix> --server-name=<name> \
+  --destination=s3://<bucket>/<prefix> --region=<region> --month=2026-11
+```
+
+See [monthly-copy.md](monthly-copy.md).
 
 ## drill-metrics
 

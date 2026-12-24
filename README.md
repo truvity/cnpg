@@ -39,11 +39,16 @@ redirects the old name, and the Go module is `github.com/truvity/cnpg/v2`.)
 
 - **charts/cnpg-restore-drill** — scheduled restore drills: one CronJob per
   source cluster runs `cnpgctl drill`, which recovers the cluster's archive
-  into a throwaway `Cluster` with the read-only restore identity, checks it
+  into a throwaway `Cluster` with the restore identity, checks it
   (promoted, the expected databases and rows, the recovery point's age),
   records the result and deletes everything it created; `cnpgctl
   drill-metrics` serves the results as `cnpg_restore_drill_*` metrics. See
   [docs/restore-drill.md](docs/restore-drill.md).
+
+- **charts/cnpg-monthly-copy** — one restorable copy per database per month,
+  kept for years: one CronJob per source cluster runs `cnpgctl monthly-copy`,
+  which copies the month's first completed base backup and its WAL into a
+  second, long-retention bucket. See [docs/monthly-copy.md](docs/monthly-copy.md).
 
 - **charts/cnpg-cluster** — a CNPG `Cluster` with an opinionated two-posture
   profile model, plus roles, declared databases, backup `ObjectStore`s and

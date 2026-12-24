@@ -1,0 +1,7 @@
+# A prefix without a trailing slash.
+defaults:
+  region: example-region-1
+copies:
+  - cluster: shop-pg
+    source: {bucket: example-a, serverName: shop-pg-g1, prefix: shop/shop-pg}
+    destination: {bucket: example-b}

@@ -143,7 +143,37 @@ Nothing renders until `clusters` is listed.
 | `clusters[].restore.serviceAccount` | string | `<name>-restore` | ServiceAccount bound to the restore role. |
 | `clusters[].restore.namespace` | string | cluster namespace | Namespace of the restore ServiceAccount. The `cnpg-restore-drill` release namespace and the empty-bootstrap guard's namespace must both be this one ([restore-drill.md](restore-drill.md#identity)). |
 | `clusters[].restore.createServiceAccount` | bool | `false` | Render the restore ServiceAccount. |
+| `clusters[].restore.monthlyCopy.bucket` | string | unset | With it, the restore role is no longer read-only: it may also put and read back objects under one prefix of this second bucket ([monthly-copy.md](monthly-copy.md)). No delete. |
+| `clusters[].restore.monthlyCopy.prefix` | string | the cluster's prefix | That prefix. |
+| `clusters[].restore.monthlyCopy.kms.keyAlias`, `.accountID` | string | required | The second bucket's default key, admitted through S3 for that bucket only. |
 | `commonLabels`, `commonAnnotations` | map | `{}` | On every object. |
+
+## charts/cnpg-monthly-copy
+
+One CronJob per source cluster that keeps one restorable base backup a month in a
+second bucket; see [monthly-copy.md](monthly-copy.md). Nothing renders until
+`copies` is listed.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `image.repository`, `.tag`, `.digest`, `.pullPolicy` | string | `ghcr.io/truvity/cnpg/cnpgctl`, the chart's `appVersion`, none, `IfNotPresent` | The `cnpgctl` image. |
+| `imagePullSecrets` | list | `[]` | On the pods. |
+| `defaults.schedule` | string | `0 6 * * *` | Cron in UTC. |
+| `defaults.region` | string | required | Region of the buckets. |
+| `defaults.timeoutMinutes` | int | `360` | The Job's `activeDeadlineSeconds`; the next run goes on where a stopped one left off. |
+| `defaults.suspend` | bool | `false` | Suspend the CronJob. |
+| `copies[].cluster` | string | required | The source `Cluster`. |
+| `copies[].serviceAccount` | string | `<cluster>-restore` | Must exist in the release namespace (`cnpg-backup-access` `restore.createServiceAccount: true`). |
+| `copies[].source.bucket` | string | required | The archive's bucket. |
+| `copies[].source.prefix` | string | `<release namespace>/<cluster>/` | Set it to `<cluster namespace>/<cluster>/` when `restore.namespace` is not the cluster's. |
+| `copies[].source.serverName`, or `.project` + `.generation` | string | required | The barman server name. |
+| `copies[].destination.bucket` | string | required | The long-kept bucket. |
+| `copies[].destination.prefix` | string | the source's | Must be the prefix the role may write. |
+| `copies[].acceptedMissing` | list of `YYYY-MM` | `[]` | Months whose copy is lost for good: they no longer fail the Job. |
+| `resources`, `nodeSelector`, `tolerations`, `podLabels`, `podAnnotations` | | `10m`/`64Mi`, limit `256Mi`; empty | The pods. |
+| `successfulJobsHistoryLimit`, `failedJobsHistoryLimit` | int | `1`, `3` | |
+| `alerts.enabled`, `.kind`, `.maxAgeSeconds`, `.severity`, `.ruleLabels` | | `false`, `PrometheusRule`, `259200`, `warning`, `{}` | `CnpgMonthlyCopyMissing`. |
+| `commonLabels` | map | `{}` | On every object. |
 
 ## charts/cnpg-restore-drill
 
@@ -163,7 +193,7 @@ the entry's non-empty value wins and maps merge key by key.
 | `defaults.instance.podAnnotations` | map | `{}` | On the drill's pods and volumes. |
 | `defaults.instance.nodeSelector`, `.tolerations` | map, list | the source's | Placement of the drill's pods; either one set replaces the copy. A toleration has `key`, `effect`, and `operator` `Equal` (with `value`) or `Exists`. |
 | `defaults.sidecarEnv` | map | `{}` | Environment of the barman-cloud sidecar; static credentials are refused by cnpgctl. |
-| `defaults.checks.databases` | list | derived | Expected databases. |
+| `defaults.checks.databases` | list | derived | Expected databases. A drill with its own `jobName` expects what the restore holds instead. |
 | `defaults.checks.minRows` | map | `{}` (each expected database `1`) | `<db>: n` over all user tables, `<db>/<schema>.<table>: n` for one table. |
 | `defaults.checks.count` | string | `exact` | `exact` or `estimate`. |
 | `defaults.checks.maxRecoveryPointAgeHours` | int | `24` | How old the recovered data may be. |
@@ -172,7 +202,8 @@ the entry's non-empty value wins and maps merge key by key.
 | `defaults.suspend` | bool | `false` | Suspend the CronJob. |
 | `drills[].namespace`, `.cluster` | string | required | The source `Cluster`. A source appears once. |
 | `drills[].drillName` | string | `<cluster>-restore` | The drill `Cluster`'s name = the restore ServiceAccount's; at most 50 characters, unique, never a runner's or the exporter's ServiceAccount. |
-| `drills[].schedule` | string | monthly, derived | Cron in UTC; the default day (1-28), hour (04-23) and minute come from `<namespace>/<cluster>`. An hour of 1, 2 or 3 is refused. |
+| `drills[].jobName` | string | `drillName` | A second drill of the same source: own CronJob, runner and result; needs `exporter.enabled: false`. |
+| `drills[].schedule` | string | monthly, derived | Cron in UTC; the default day (1-28), hour (04-23) and minute come from `<namespace>/<cluster>` (and `jobName`, when set). An hour of 1, 2 or 3 is refused. Drills of one source must not overlap. |
 | `drills[].archive.bucket` | string | the source's | With it, the destination is `s3://<bucket>/<prefix without the trailing />`. |
 | `drills[].archive.prefix` | string | `<namespace>/<cluster>/` | Needs `bucket`; ends in `/`, no leading `/`. |
 | `drills[].archive.serverName` | string | the source's | The barman server name, generation suffix included. |
@@ -251,7 +282,7 @@ and [runbooks.md](runbooks.md#the-empty-bootstrap-guard-refused-a-sync) for a re
 |---|---|---|---|
 | `guards.emptyBootstrap.enabled` | bool/null | `null` | The empty-bootstrap guard: a hook `Job` (`cnpgctl guard empty-bootstrap`) that fails the sync when the `Cluster` does not exist (or is being deleted), `bootstrap.mode` is `initdb` and `s3://<bucket>/<s3Prefix>/<serverName>/` already holds `base/` or `wals/` objects. It passes when the `Cluster` exists (every ordinary upgrade) or that dir is empty (a new cluster, or a re-create under a bumped `serverName` generation). `null` = on when `backup.mode` is `perProjectBucket` with archiving on and neither `backup.existingSecret` nor `backup.endpointCA`; off otherwise. `true` forces it on (refused without archiving, or with static credentials or a private CA); `false` turns it off. Nothing is rendered for `bootstrap.mode: recovery`. With it on, the chart renders, as hooks, a `Role` (`get` on this one `Cluster`) and `RoleBinding` at weight `-11` and the `Job` at `-10`, all `before-hook-creation`; the `Job` is `{clusterName}-bootstrap-guard`. |
 | `guards.emptyBootstrap.allowNonEmptyArchive` / `reason` | bool / string | `false` / `""` | The escape hatch for an intended `initdb` onto a non-empty archive dir: no hook is rendered and the `Cluster` carries the reason as the annotation `cnpg-cluster/empty-bootstrap-override`. The render fails without a reason. Remove both once the cluster exists. |
-| `guards.emptyBootstrap.serviceAccount` | string | `{clusterName}-restore` | The identity the `Job` runs as: it must be able to `s3:ListBucket` the archive (the read-only restore role of `cnpg-backup-access`, whose `restore.createServiceAccount` renders this ServiceAccount). It must exist before the sync; without it no pod starts and the `Job` fails at `activeDeadlineSeconds`. |
+| `guards.emptyBootstrap.serviceAccount` | string | `{clusterName}-restore` | The identity the `Job` runs as: it must be able to `s3:ListBucket` the archive (the restore role of `cnpg-backup-access`, whose `restore.createServiceAccount` renders this ServiceAccount). It must exist before the sync; without it no pod starts and the `Job` fails at `activeDeadlineSeconds`. |
 | `guards.emptyBootstrap.namespace` | string | `namespace` | Namespace of the `Job` and that ServiceAccount, for a restore ServiceAccount outside the cluster's namespace (`cnpg-backup-access` `restore.namespace`). The `Role` and `RoleBinding` stay in the cluster's namespace. |
 | `guards.emptyBootstrap.region` | string | `backup.bucket.region` | The bucket's region; empty falls back to the pod's `AWS_REGION`; with neither the `Job` fails (exit 2). `backup.endpoint` is passed when set. |
 | `guards.emptyBootstrap.image.*` | — | `ghcr.io/truvity/cnpg/cnpgctl`, tag = the chart's `appVersion`, no digest, `IfNotPresent` | The `cnpgctl` image this repository's release publishes at its own version. |

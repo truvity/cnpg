@@ -4,6 +4,14 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## Unreleased
+
+- **Added (chart `cnpg-monthly-copy`, `cnpgctl monthly-copy`, Go package `pkg/monthly`): one restorable copy per database per month in a long-retention bucket.** A daily CronJob copies, for every month the source archive still holds (and keeps failing for a month that was never copied, until it is listed in `acceptedMissing`), the first completed base backup that can be restored and exactly the WAL from its beginning to its end (server-side S3 copy, `backup.info` last, object sizes verified, with a manifest; an interrupted copy goes on where it stopped). It reads the source with the cluster's restore identity, needs no database access and deletes nothing. An optional alert, `CnpgMonthlyCopyMissing`. Design and restore: `docs/monthly-copy.md`.
+- **Added (chart `cnpg-backup-access`): `restore.monthlyCopy`**, which lets the restore role write and read back one prefix of the monthly bucket. No delete right.
+- **Added (chart `cnpg-restore-drill`, `cnpgctl drill --result-name`, `--databases-from-restore`): `drills[].jobName`**, a second drill of the same cluster, for testing the monthly copies. It requires `exporter.enabled: false`.
+- **Fixed (`cnpgctl drill`): a run deletes only the objects it created**, and one that finds another run's objects ends as "already running".
+- **No default change.** Without the new keys every existing render is byte for byte what it was.
+
 ## v2.54.0
 
 - **Added (chart `cnpg-backup-access`, Go package `backupstore`): `bucket.kms.previousKeyAliases` with `previousKeyAccess` (`VaultKey.PreviousAliases`, `PreviousAccess`), so a bucket's default key can be changed without stopping the archive or losing the older backups.** Each role gains a `KmsPrevious…` statement, through S3 and for its bucket only, on the keys that carry one of the listed aliases. `previousKeyAccess: write` gives the role there what it has on `keyAlias` (the archiver writes and reads, the restorer reads): use it while the bucket may still encrypt with the old key. `previousKeyAccess: decrypt` allows `kms:Decrypt` only: use it once the bucket encrypts with the new key, and remove the alias when the last object under the old key has expired. The value is required with the aliases. **No default change:** unset renders nothing.

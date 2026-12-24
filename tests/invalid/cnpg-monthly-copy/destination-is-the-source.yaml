@@ -1,0 +1,7 @@
+# The destination is the source bucket.
+defaults:
+  region: example-region-1
+copies:
+  - cluster: shop-pg
+    source: {bucket: example-a, serverName: shop-pg-g1}
+    destination: {bucket: example-a}

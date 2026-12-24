@@ -1,0 +1,84 @@
+{{- include "cnpg-monthly-copy.validate" . }}
+{{- /* One CronJob per source cluster. It runs as the restore ServiceAccount
+(cnpg-backup-access), so it needs no Kubernetes API access and no database
+connection. concurrencyPolicy Forbid: one copy at a time. */}}
+{{- range $e := include "cnpg-monthly-copy.resolved" . | fromJsonArray }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $e.jobName }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "cnpg-monthly-copy.labels" $ | nindent 4 }}
+    cnpg-monthly-copy/source-cluster: {{ $e.cluster }}
+spec:
+  schedule: {{ $e.schedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  suspend: {{ $e.suspend }}
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: {{ $.Values.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $.Values.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "cnpg-monthly-copy.labels" $ | nindent 8 }}
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: {{ mul (int $e.timeoutMinutes) 60 }}
+      template:
+        metadata:
+          labels:
+            {{- include "cnpg-monthly-copy.labels" $ | nindent 12 }}
+            cnpg-monthly-copy/source-cluster: {{ $e.cluster }}
+            {{- with $.Values.podLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with $.Values.podAnnotations }}
+          annotations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        spec:
+          serviceAccountName: {{ $e.serviceAccount }}
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          {{- with $.Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $.Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $.Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: monthly-copy
+              image: {{ include "cnpg-monthly-copy.image" $ }}
+              imagePullPolicy: {{ $.Values.image.pullPolicy }}
+              args:
+                - monthly-copy
+                - --source={{ $e.sourceURL }}
+                - --server-name={{ $e.serverName }}
+                - --destination={{ $e.destinationURL }}
+                - --region={{ $e.region }}
+                {{- range $m := $e.acceptedMissing }}
+                - --accept-missing={{ $m }}
+                {{- end }}
+              resources:
+                {{- toYaml $.Values.resources | nindent 16 }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+{{- end }}

@@ -7,7 +7,7 @@ rule has a fixture under tests/invalid/cnpg-restore-drill/. */}}
 {{- $drills := include "cnpg-restore-drill.resolved" . | fromJsonArray }}
 {{- $accounts := dict $exporter "the exporter" }}
 {{- range $drills }}
-{{- $_ := set $accounts (include "cnpg-restore-drill.runnerName" .drillName) (printf "the runner of %s" .drillName) }}
+{{- $_ := set $accounts (include "cnpg-restore-drill.runnerName" .jobName) (printf "the runner of %s" .jobName) }}
 {{- end }}
 {{- range $i, $e := $drills }}
 {{- $id := printf "drills[%d] (%s/%s)" $i $e.namespace $e.cluster }}
@@ -24,6 +24,12 @@ rule has a fixture under tests/invalid/cnpg-restore-drill/. */}}
 {{- fail (printf "%s: drill name %q is used twice (a drill Cluster name is unique in the release namespace)" $id $e.drillName) }}
 {{- end }}
 {{- $_ := set $names $e.drillName true }}
+{{- if and (ne $e.jobName $e.drillName) (or (gt (len $e.jobName) 45) (not (regexMatch "^[a-z]([-a-z0-9]*[a-z0-9])?$" $e.jobName))) }}
+{{- fail (printf "%s: jobName %q must be a DNS label of at most 45 characters" $id $e.jobName) }}
+{{- end }}
+{{- if and (ne $e.jobName $e.drillName) $.Values.exporter.enabled }}
+{{- fail (printf "%s: a drill with a jobName of its own is not exported: set exporter.enabled: false in its release" $id) }}
+{{- end }}
 {{- $src := printf "%s/%s" $e.namespace $e.cluster }}
 {{- if hasKey $sources $src }}
 {{- fail (printf "%s: the source %s is listed twice" $id $src) }}

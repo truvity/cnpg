@@ -1,0 +1,21 @@
+# restore.monthlyCopy: the restore role also writes one prefix of the
+# long-kept bucket, on its own key, with no delete.
+global:
+  accountID: "123456789012"
+  region: eu-west-1
+  eksClusterName: example-eks
+  rolePrefix: example
+bucket:
+  name: example-vault-backup
+  kms:
+    keyAlias: alias/vault/prod/example-pg
+    accountID: "111111111111"
+clusters:
+  - name: example-pg
+    namespace: example
+    restore:
+      monthlyCopy:
+        bucket: example-monthly
+        kms:
+          keyAlias: alias/vault/prod/recovery
+          accountID: "111111111111"
