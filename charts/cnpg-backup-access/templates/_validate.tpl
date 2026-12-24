@@ -21,6 +21,10 @@ of its keys. */}}
 {{- if and .keyAlias (not .accountID) }}{{ fail "bucket.kms.accountID is required with bucket.kms.keyAlias: the vault account the key lives in" }}{{ end }}
 {{- if and .accountID (not .keyAlias) }}{{ fail "bucket.kms.keyAlias is required with bucket.kms.accountID: the alias of the vault key (alias/<name>)" }}{{ end }}
 {{- if and .keyAlias (hasPrefix "alias/aws/" .keyAlias) }}{{ fail (printf "bucket.kms.keyAlias %q is an AWS-managed key; name the vault's customer-managed key" .keyAlias) }}{{ end }}
+{{- if and .previousKeyAliases (not .keyAlias) }}{{ fail "bucket.kms.previousKeyAliases needs bucket.kms.keyAlias: the key new objects are encrypted with" }}{{ end }}
+{{- range .previousKeyAliases }}
+{{- if hasPrefix "alias/aws/" . }}{{ fail (printf "bucket.kms.previousKeyAliases %q is an AWS-managed key" .) }}{{ end }}
+{{- end }}
 {{- end }}
 {{- $names := dict }}
 {{- $prefixes := dict }}

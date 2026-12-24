@@ -37,7 +37,8 @@
           "description": "Opt-in vault mode: the bucket is in another account and encrypts by default with SSE-KMS by this customer-managed key (S3 Bucket Key on). Off while both fields are empty; set both or neither (templates/_validate.tpl). The key is admitted by alias, through S3 in global.region, for this bucket only.",
           "properties": {
             "keyAlias": { "type": "string", "pattern": "^(alias/[A-Za-z0-9/_-]+)?$", "description": "The key's alias, alias/<name> (not alias/aws/...)." },
-            "accountID": { "type": "string", "pattern": "^([0-9]{12})?$", "description": "The account the key lives in (the vault)." }
+            "accountID": { "type": "string", "pattern": "^([0-9]{12})?$", "description": "The account the key lives in (the vault)." },
+            "previousKeyAliases": { "type": "array", "items": { "type": "string", "pattern": "^alias/[A-Za-z0-9/_-]+$" }, "description": "Aliases of keys that older objects are still encrypted with, after the bucket's default key was changed. Decrypt only." }
           }
         }
       }
