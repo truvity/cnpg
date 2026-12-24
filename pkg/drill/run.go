@@ -61,6 +61,7 @@ func Run(ctx context.Context, deps Deps, opt Options) (*Report, error) {
 	rep := &Report{
 		SourceNamespace: o.Namespace, SourceCluster: o.Cluster,
 		DrillNamespace: o.DrillNamespace, DrillName: o.DrillName,
+		ResultName: o.ResultName,
 		StartedAt: o.Now().UTC(),
 	}
 	d := &driller{k: deps.Kube, plan: &Plan{Options: o}, out: deps.Out, log: newRecoveryLog(), newProber: deps.NewProber}

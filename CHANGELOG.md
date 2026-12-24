@@ -4,6 +4,13 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## v2.54.0
+
+- **Added (chart `cnpg-monthly-copy`, `cnpgctl monthly-copy`, Go package `pkg/monthly`): one restorable copy per database per month in a long-retention bucket.** A daily CronJob copies the month's first completed base backup and exactly the WAL from its beginning to its end (server-side S3 copy, `backup.info` last, verified, with a manifest). It reads the source with the cluster's restore identity, needs no database access and deletes nothing. An optional alert, `CnpgMonthlyCopyMissing`. Design and restore: `docs/monthly-copy.md`.
+- **Added (chart `cnpg-backup-access`): `restore.monthlyCopy`**, which lets the restore role write and read back one prefix of the monthly bucket. No delete right.
+- **Added (chart `cnpg-restore-drill`, `cnpgctl drill --result-name`): `drills[].jobName`**, a second drill of the same cluster, for testing the monthly copies. It requires `exporter.enabled: false`.
+- **No default change.** Without the new keys every existing render is byte for byte what it was.
+
 ## v2.53.0
 
 - **Fixed (charts `cnpg-cluster`, `cnpg-projects` and `cnpg-project-platform`): scheduled base backups are taken from the primary, so a completed backup of a quiet database is restorable.** Before, the `ScheduledBackup` named no target and the operator took it from a standby.

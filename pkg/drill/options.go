@@ -67,6 +67,10 @@ type Options struct {
 	// must equal the restore ServiceAccount's name: CloudNativePG runs the
 	// Cluster's pods as the ServiceAccount named after the Cluster.
 	DrillName string
+	// ResultName names the result ConfigMap, <ResultName>-result (default:
+	// DrillName). A second drill of one source, such as of its long-kept
+	// copy, records under another name.
+	ResultName string
 
 	// The archive coordinates. Each one left empty is taken from the source
 	// Cluster's WAL-archiving plugin entry and its ObjectStore.
@@ -178,6 +182,12 @@ func (o Options) withDefaults() (Options, error) {
 	}
 	if !dnsLabel.MatchString(o.DrillName) || len(o.DrillName) > MaxClusterName {
 		return o, fmt.Errorf("drill name %q must be a DNS label of at most %d characters (a CloudNativePG Cluster name)", o.DrillName, MaxClusterName)
+	}
+	if o.ResultName == "" {
+		o.ResultName = o.DrillName
+	}
+	if !dnsLabel.MatchString(o.ResultName) || len(o.ResultName) > MaxClusterName {
+		return o, fmt.Errorf("result name %q must be a DNS label of at most %d characters", o.ResultName, MaxClusterName)
 	}
 	if o.DrillNamespace == o.Namespace && o.DrillName == o.Cluster {
 		return o, fmt.Errorf("drill name %q is the source cluster itself", o.DrillName)

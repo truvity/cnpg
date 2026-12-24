@@ -1,0 +1,17 @@
+# restore.monthlyCopy must name a second bucket.
+global:
+  accountID: "123456789012"
+  region: eu-west-1
+  eksClusterName: example-eks
+  rolePrefix: example
+bucket:
+  name: example-backup
+clusters:
+  - name: example-pg
+    namespace: example
+    restore:
+      monthlyCopy:
+        bucket: example-backup
+        kms:
+          keyAlias: alias/vault/prod/recovery
+          accountID: "111111111111"

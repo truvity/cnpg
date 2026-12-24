@@ -48,6 +48,7 @@ func ParseArgs(args []string, stderr io.Writer) (*CLI, error) {
 	fs.StringVar(&o.Cluster, "cluster", "", "name of the SOURCE Cluster (required)")
 	fs.StringVar(&o.DrillNamespace, "drill-namespace", "", "namespace of the drill Cluster (default: --namespace)")
 	fs.StringVar(&o.DrillName, "drill-name", "", "name of the drill Cluster = the restore ServiceAccount (default <cluster>-restore)")
+	fs.StringVar(&o.ResultName, "result-name", "", "name the result ConfigMap is recorded under, <name>-result (default: the drill name)")
 	fs.StringVar(&o.DestinationPath, "destination-path", "", "s3://<bucket>/<prefix> of the archive (default: the source's ObjectStore)")
 	fs.StringVar(&o.ServerName, "server-name", "", "barman server name in the archive, generation suffix included (default: the source's plugin entry)")
 	fs.StringVar(&o.EndpointURL, "endpoint-url", "", "S3 endpoint URL (default: the source's ObjectStore, else AWS)")

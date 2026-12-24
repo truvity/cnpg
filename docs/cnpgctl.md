@@ -10,6 +10,7 @@ five commands:
 | `guard stuck-reload` | **yes**, but only `SELECT pg_reload_conf()` in the instance pods of one `Cluster` (an `exec`) and one `Event` | reloads the configuration of every instance of a `Cluster` stuck by cloudnative-pg#11627 |
 | `drill` | **yes**: it creates and deletes one `Cluster` and one `ObjectStore`, and writes one `ConfigMap`, in the drill namespace | a restore drill of a cluster's archive |
 | `drill-metrics` | never | serves the recorded drill results as metrics |
+| `monthly-copy` | **yes**: only objects in the destination bucket | keeps one restorable base backup a month |
 
 Install: the `cnpgctl_<version>_<os>_<arch>.tar.gz` archive of a release
 (linux and darwin, amd64 and arm64; `checksums.txt` alongside), the image
@@ -313,6 +314,15 @@ deleted or recorded).
 
 In Go: `drill.Run(ctx, drill.Deps{Kube: …}, drill.Options{…})`, with
 `drill.KubeClient` and `drill.PGProber` as the real Kubernetes and SQL sides.
+
+## monthly-copy
+
+Copies the month's first completed base backup of a barman-cloud archive, with
+the WAL that makes it consistent, into a second archive, and checks a copy that
+is already there. Flags: `--source`, `--destination`, `--server-name`,
+`--region`, `--month` (default: the current UTC month), `--endpoint-url`. It
+writes only to the destination and deletes nothing. See
+[monthly-copy.md](monthly-copy.md).
 
 ## drill-metrics
 

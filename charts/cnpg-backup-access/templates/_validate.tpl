@@ -51,6 +51,14 @@ of its keys. */}}
 {{- $_ := set $roleNames $rn (printf "clusters[%d] (%s)" $i $c.name) }}
 {{- end }}
 {{- end }}
+{{- with ($c.restore | default dict).monthlyCopy }}
+{{- if not (include "cnpg-backup-access.restoreOn" $c) }}{{ fail (printf "clusters[%d] (%s): restore.monthlyCopy is set but restore is disabled" $i $c.name) }}{{ end }}
+{{- if eq .bucket $.Values.bucket.name }}{{ fail (printf "clusters[%d] (%s): restore.monthlyCopy.bucket is the archive's own bucket" $i $c.name) }}{{ end }}
+{{- with .prefix }}
+{{- if or (not (hasSuffix "/" .)) (hasPrefix "/" .) (contains "*" .) (contains "?" .) }}{{ fail (printf "clusters[%d] (%s): restore.monthlyCopy.prefix %q must be <namespace>/<cluster>/" $i $c.name .) }}{{ end }}
+{{- end }}
+{{- if hasPrefix "alias/aws/" .kms.keyAlias }}{{ fail (printf "clusters[%d] (%s): restore.monthlyCopy.kms.keyAlias is an AWS-managed key" $i $c.name) }}{{ end }}
+{{- end }}
 {{- /* roleNames: additional roles under explicit names. Each must be new (not a
 default, not another cluster's), the restore one needs restore switched on, and
 bindExplicit needs at least one explicit name to move the association to. */}}

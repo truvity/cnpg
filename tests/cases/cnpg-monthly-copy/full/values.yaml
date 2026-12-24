@@ -1,0 +1,36 @@
+# Two copies with every key, and the alert.
+defaults:
+  region: example-region-1
+  schedule: "30 6 * * *"
+image:
+  tag: v0.0.0
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+copies:
+  - cluster: primary-pg
+    serviceAccount: primary-pg-restore
+    source:
+      bucket: example-shop-archive
+      prefix: shop/shop-primary-pg/
+      project: shop
+      generation: g1
+    destination:
+      bucket: example-shared-monthly
+  - cluster: billing-pg
+    schedule: "45 7 * * *"
+    timeoutMinutes: 60
+    suspend: true
+    source:
+      bucket: example-billing-archive
+      serverName: billing-pg-g2
+    destination:
+      bucket: example-shared-monthly
+      prefix: billing/billing-pg/
+commonLabels:
+  example.com/owner: platform
+podAnnotations:
+  example.com/note: monthly
+alerts:
+  enabled: true
+  kind: VMRule
+  ruleLabels:
+    team: platform

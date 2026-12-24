@@ -1,0 +1,69 @@
+# One CronJob per source cluster, in the release namespace: it copies, once a
+# month, the first completed base backup of that month and exactly the WAL that
+# makes it consistent into a second barman archive (docs/monthly-copy.md).
+# Nothing here names an estate: with no copies the chart renders nothing.
+
+# The cnpgctl image (truvity/cnpg's release). The tag defaults to the chart's
+# appVersion; a digest, when set, is appended.
+image:
+  repository: ghcr.io/truvity/cnpg/cnpgctl
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Applied under every copies[] entry; a non-empty value of the entry wins.
+defaults:
+  # Daily: the run that finds the month's copy complete only checks it, so a
+  # missed or failed day is retried the next. Choose a time after the base
+  # backups.
+  schedule: "0 6 * * *"
+  # REQUIRED (here or per copy): the region of the buckets.
+  region: ""
+  # The Job's activeDeadlineSeconds.
+  timeoutMinutes: 360
+  suspend: false
+
+# One entry per source cluster.
+#
+#  - cluster: shop-pg           # REQUIRED: the source Cluster's name
+#    serviceAccount: ""         # default <cluster>-restore: the restore
+#                               # ServiceAccount of cnpg-backup-access, in the
+#                               # release namespace; its role must read the
+#                               # source and write the destination
+#    source:
+#      bucket: ""               # REQUIRED
+#      prefix: ""               # default <release namespace>/<cluster>/
+#      serverName: ""           # or project + generation: <project>-pg-<generation>
+#      project: ""
+#      generation: ""
+#    destination:
+#      bucket: ""               # REQUIRED: a bucket whose lock and lifecycle keep
+#                               # the copies; never the source bucket
+#      prefix: ""               # default: the source's
+#    # ...and any key of `defaults` above, for this copy only.
+copies: []
+
+resources:
+  requests: {cpu: 10m, memory: 64Mi}
+  limits: {memory: 256Mi}
+nodeSelector: {}
+tolerations: []
+podLabels: {}
+podAnnotations: {}
+successfulJobsHistoryLimit: 1
+failedJobsHistoryLimit: 3
+
+# One alert per copy: no successful run for maxAgeSeconds, counted from the
+# CronJob's creation until the first success, or no CronJob at all. A run
+# succeeds only while the current month's copy is complete, so this is "the
+# month has no copy". Needs kube-state-metrics and a rule engine that reads
+# these objects.
+alerts:
+  enabled: false
+  kind: PrometheusRule   # or VMRule
+  maxAgeSeconds: 259200
+  severity: warning
+  ruleLabels: {}
+
+commonLabels: {}

@@ -5,7 +5,12 @@ each scrape and holds no state of its own. */}}
 {{- $name := include "cnpg-restore-drill.exporterName" . }}
 {{- $args := list "drill-metrics" (printf "--namespace=%s" .Release.Namespace) "--listen=:8080" }}
 {{- range include "cnpg-restore-drill.resolved" . | fromJsonArray }}
+{{- /* A drill under a jobName of its own records apart and is not exported
+(its series would carry the same namespace and cluster labels): watch its
+CronJob. */}}
+{{- if eq .jobName .drillName }}
 {{- $args = append $args (printf "--source=%s/%s=%s" .namespace .cluster .drillName) }}
+{{- end }}
 {{- end }}
 apiVersion: apps/v1
 kind: Deployment

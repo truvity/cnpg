@@ -340,6 +340,10 @@
           "suspend": {
             "type": "boolean"
           },
+          "jobName": {
+            "type": "string",
+            "description": "Names the CronJob, its runner and its result ConfigMap when a second drill of one source runs as the same restore identity (drillName), such as of a long-kept copy. Default: drillName. Such a drill is not exported."
+          },
           "namespace": {
             "$ref": "#/definitions/k8sName"
           },

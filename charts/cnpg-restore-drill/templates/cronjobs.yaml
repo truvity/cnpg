@@ -30,6 +30,7 @@ after a SIGTERM. */}}
 {{- range $k := keys ($e.sidecarEnv | default dict) | sortAlpha }}{{ $args = append $args (printf "--sidecar-env=%s=%s" $k (get $e.sidecarEnv $k)) }}{{ end }}
 {{- range $c.databases }}{{ $args = append $args (printf "--database=%s" .) }}{{ end }}
 {{- range $k := keys ($c.minRows | default dict) | sortAlpha }}{{ $args = append $args (printf "--min-rows=%s=%d" $k (int (get $c.minRows $k))) }}{{ end }}
+{{- if ne $e.jobName $e.drillName }}{{ $args = append $args (printf "--result-name=%s" $e.jobName) }}{{ end }}
 {{- $args = append $args (printf "--count=%s" ($c.count | default "exact")) }}
 {{- $args = append $args (printf "--max-recovery-point-age=%dh" (int ($c.maxRecoveryPointAgeHours | default 24))) }}
 {{- $args = append $args (printf "--statement-timeout=%dm" (int ($c.statementTimeoutMinutes | default 15))) }}
@@ -38,7 +39,7 @@ after a SIGTERM. */}}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ $e.drillName }}
+  name: {{ $e.jobName }}
   namespace: {{ $.Release.Namespace }}
   labels:
     {{- include "cnpg-restore-drill.labels" (dict "root" $ "component" "runner") | nindent 4 }}
@@ -74,7 +75,7 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
         spec:
-          serviceAccountName: {{ include "cnpg-restore-drill.runnerName" $e.drillName }}
+          serviceAccountName: {{ include "cnpg-restore-drill.runnerName" $e.jobName }}
           restartPolicy: Never
           # cnpgctl tears the drill down after a SIGTERM (teardown timeout 10m).
           terminationGracePeriodSeconds: 660

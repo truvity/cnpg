@@ -118,6 +118,18 @@ charts:
         exit 1
       fi
     done
+    # cnpg-monthly-copy: the same three checks.
+    helm lint charts/cnpg-monthly-copy
+    if helm template x charts/cnpg-monthly-copy --set bogusKey=1 >/dev/null 2>&1; then
+      echo "cnpg-monthly-copy: an unknown key rendered" >&2
+      exit 1
+    fi
+    for values in tests/invalid/cnpg-monthly-copy/*.yaml; do
+      if helm template invalid charts/cnpg-monthly-copy -f "$values" >/dev/null 2>&1; then
+        echo "RENDERED BUT SHOULD HAVE FAILED: $values" >&2
+        exit 1
+      fi
+    done
     # cnpg-projects: carries cnpg-cluster's templates (generated), and the same checks.
     hack/sync-cnpg-projects.sh check
     helm lint charts/cnpg-projects
@@ -358,5 +370,6 @@ package:
     helm package charts/cnpg-project-platform --destination dist/
     helm package charts/cnpg-backup-access --destination dist/
     helm package charts/cnpg-restore-drill --destination dist/
+    helm package charts/cnpg-monthly-copy --destination dist/
     helm package charts/cnpg-client --destination dist/
     for chart in {{ crd-charts }}; do helm package "charts/$chart" --destination dist/; done

@@ -44,6 +44,11 @@ name and bindExplicit). */}}
 {{- $ns := ternary $c.namespace (include "cnpg-backup-access.restoreNamespace" $c) (eq $p "archive") }}
 {{- range $r := $roles }}
 {{- $role := $r.name }}
+{{- $copy := dict }}
+{{- if and (eq $p "restore") $c.restore $c.restore.monthlyCopy }}
+{{- $copy = deepCopy $c.restore.monthlyCopy }}
+{{- $_ := set $copy "prefix" ($copy.prefix | default $prefix) }}
+{{- end }}
 ---
 apiVersion: iam.services.k8s.aws/v1alpha1
 kind: Role
@@ -54,7 +59,7 @@ spec:
   description: {{ printf "CNPG %s access to %s for %s/%s" $p $.Values.bucket.name $c.namespace $c.name | toJson }}
   assumeRolePolicyDocument: {{ include "cnpg-backup-access.trust" (dict "g" $g "ns" $ns "sa" $sa) | toJson }}
   inlinePolicies:
-    cnpg-backup-{{ $p }}: {{ include "cnpg-backup-access.policy" (dict "bucket" $.Values.bucket.name "partition" ($g.partition | default "aws") "prefix" $prefix "purpose" $p "kms" $.Values.bucket.kms "region" $g.region) | toJson }}
+    cnpg-backup-{{ $p }}: {{ include "cnpg-backup-access.policy" (dict "bucket" $.Values.bucket.name "partition" ($g.partition | default "aws") "prefix" $prefix "purpose" $p "kms" $.Values.bucket.kms "region" $g.region "copy" $copy) | toJson }}
   {{- with $g.permissionsBoundaryARN }}
   permissionsBoundary: {{ . }}
   {{- end }}

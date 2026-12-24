@@ -76,6 +76,9 @@ defaults:
 #    drillName: ""              # default <cluster>-restore: the restore
 #                               # ServiceAccount of cnpg-backup-access, whose
 #                               # restore.namespace must be this release's
+#    jobName: ""                # default drillName; another name for a second
+#                               # drill of the same source (e.g. of its monthly
+#                               # copy): own CronJob and result, not exported
 #    schedule: ""               # default: monthly, a day (1-28), hour (04-23
 #                               # UTC) and minute derived from namespace/cluster
 #    archive:                   # all empty: taken from the source's plugin

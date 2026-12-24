@@ -5,6 +5,7 @@
 //	cnpgctl guard empty-bootstrap --namespace <ns> --cluster <name> --destination s3://<bucket>/<path> [--server-name <dir>]
 //	cnpgctl guard stuck-reload --namespace <ns> --cluster <name> [--stuck-for 5m] [--dry-run]
 //	cnpgctl drill --namespace <ns> --cluster <name>    a restore drill (creates and deletes a Cluster)
+//	cnpgctl monthly-copy --source s3://<bucket>/<path> --server-name <dir> --destination s3://<bucket>/<path>
 //	cnpgctl drill-metrics --namespace <ns> --source <ns>/<cluster>   exports drill results
 //	cnpgctl grants --database <db> --connect <role> [--connect <role>]   a database's own CONNECT grants
 //
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/truvity/cnpg/v2/pkg/drill"
+	"github.com/truvity/cnpg/v2/pkg/monthly"
 	"github.com/truvity/cnpg/v2/pkg/verify"
 )
 
@@ -61,6 +63,8 @@ Usage:
                                   reload every instance of a Cluster stuck by cloudnative-pg#11627
   cnpgctl drill [flags]           a restore drill: recover the archive into a
                                   throwaway Cluster, check it, delete it (WRITES)
+  cnpgctl monthly-copy [flags]    keep one base backup of the month, with its WAL, in a second
+                                  archive (WRITES, never deletes)
   cnpgctl drill-metrics [flags]   serve the recorded drill results as metrics
   cnpgctl grants [flags]          revoke CONNECT and TEMPORARY on a database from PUBLIC
                                   and grant CONNECT to its own roles (WRITES)
@@ -73,6 +77,8 @@ Run "cnpgctl <command> -h" (or "cnpgctl guard stuck-reload -h") for the flags.
 type deps struct {
 	verify verify.Source
 	drill  drill.Deps
+	// monthly is the object store of `monthly-copy`.
+	monthly monthly.Store
 }
 
 // run dispatches the command.
@@ -90,6 +96,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) e
 		return runDrill(ctx, args[1:], stdout, stderr, d.drill)
 	case "drill-metrics":
 		return runDrillMetrics(ctx, args[1:], stderr, d.drill.Kube)
+	case "monthly-copy":
+		return runMonthlyCopy(ctx, args[1:], stdout, stderr, d.monthly)
 	case "grants":
 		return runGrants(ctx, args[1:], stdout, stderr)
 	case "version", "--version":

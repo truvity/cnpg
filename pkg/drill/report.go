@@ -40,6 +40,8 @@ type Report struct {
 	SourceCluster   string `json:"sourceCluster"`
 	DrillNamespace  string `json:"drillNamespace"`
 	DrillName       string `json:"drillName"`
+	// ResultName names the result ConfigMap when it is not the drill name.
+	ResultName string `json:"resultName,omitempty"`
 	DestinationPath string `json:"destinationPath,omitempty"`
 	ServerName      string `json:"serverName,omitempty"`
 

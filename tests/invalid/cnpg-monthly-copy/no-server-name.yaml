@@ -1,0 +1,7 @@
+# No server name.
+defaults:
+  region: example-region-1
+copies:
+  - cluster: shop-pg
+    source: {bucket: example-a}
+    destination: {bucket: example-b}

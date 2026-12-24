@@ -1,0 +1,214 @@
+// Copyright 2026 Truvity B.V.. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package monthly
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+type memStore struct {
+	objects map[string]string // "bucket/key" -> body
+	copies  []string
+	failOn  string
+}
+
+func (m *memStore) List(_ context.Context, bucket, prefix string) ([]Object, error) {
+	var out []Object
+
+	for k, v := range m.objects {
+		if rest, ok := strings.CutPrefix(k, bucket+"/"); ok && strings.HasPrefix(rest, prefix) {
+			out = append(out, Object{Key: rest, Size: int64(len(v))})
+		}
+	}
+
+	slices.SortFunc(out, func(a, b Object) int { return strings.Compare(a.Key, b.Key) })
+
+	return out, nil
+}
+
+func (m *memStore) Head(_ context.Context, bucket, key string) (int64, error) {
+	v, ok := m.objects[bucket+"/"+key]
+	if !ok {
+		return 0, ErrNotFound
+	}
+
+	return int64(len(v)), nil
+}
+
+func (m *memStore) Get(_ context.Context, bucket, key string) ([]byte, error) {
+	v, ok := m.objects[bucket+"/"+key]
+	if !ok {
+		return nil, ErrNotFound
+	}
+
+	return []byte(v), nil
+}
+
+func (m *memStore) Put(_ context.Context, bucket, key string, body []byte) error {
+	m.objects[bucket+"/"+key] = string(body)
+
+	return nil
+}
+
+func (m *memStore) Copy(_ context.Context, sb, sk, db, dk string, _ int64) error {
+	if m.failOn != "" && strings.Contains(sk, m.failOn) {
+		return errors.New("refused")
+	}
+
+	m.objects[db+"/"+dk] = m.objects[sb+"/"+sk]
+	m.copies = append(m.copies, dk)
+
+	return nil
+}
+
+const srcDir = "src/ns/pg/pg-g1/"
+
+func info(status, begin, end string) string {
+	return "status=" + status + "\nbegin_wal=" + begin + "\nend_wal=" + end + "\nxlog_segment_size=16777216\n"
+}
+
+// archive has a failed backup on the 1st, a good one on the 2nd and another on
+// the 3rd, with WAL that crosses a log boundary.
+func archive() *memStore {
+	m := &memStore{objects: map[string]string{}}
+	add := func(k, v string) { m.objects[srcDir+k] = v }
+
+	add("base/20261101T020000/data.tar", "partial")
+	add("base/20261102T020000/data.tar", "data-2")
+	add("base/20261102T020000/backup.info", info("DONE", "0000000200000000000000FF", "000000020000000100000000"))
+	add("base/20261103T020000/data.tar", "data-3")
+	add("base/20261103T020000/backup.info", info("DONE", "000000020000000100000003", "000000020000000100000003"))
+	add("wals/0000000200000000/0000000200000000000000FE.gz", "before")
+	add("wals/0000000200000000/0000000200000000000000FF.gz", "w1")
+	add("wals/0000000200000000/0000000200000000000000FF.00000028.backup", "label")
+	add("wals/0000000200000001/000000020000000100000000", "w2")
+	add("wals/0000000200000001/000000020000000100000001", "after")
+	add("wals/00000002.history", "history")
+
+	return m
+}
+
+func options(month string) Options {
+	return Options{
+		Source:      Location{Bucket: "src", Path: "ns/pg", ServerName: "pg-g1"},
+		Destination: Location{Bucket: "dst", Path: "ns/pg", ServerName: "pg-g1"},
+		Month:       month,
+	}
+}
+
+// srcStore serves the "src" bucket from keys written as "src/ns/...".
+func run(t *testing.T, m *memStore, month string) (*Result, error) {
+	t.Helper()
+
+	return Run(context.Background(), m, options(month), time.Date(2026, 11, 2, 6, 0, 0, 0, time.UTC))
+}
+
+func TestCopiesTheFirstCompletedBackupWithItsWALOnly(t *testing.T) {
+	m := archive()
+
+	res, err := run(t, m, "2026-11")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"ns/pg/pg-g1/wals/0000000200000000/0000000200000000000000FF.gz",
+		"ns/pg/pg-g1/wals/0000000200000001/000000020000000100000000",
+		"ns/pg/pg-g1/wals/00000002.history",
+		"ns/pg/pg-g1/base/20261102T020000/data.tar",
+		"ns/pg/pg-g1/base/20261102T020000/backup.info",
+	}
+	if !slices.Equal(m.copies, want) {
+		t.Fatalf("copied %v, want %v (backup.info last)", m.copies, want)
+	}
+
+	if res.AlreadyPresent || res.Manifest.BackupID != "20261102T020000" {
+		t.Fatalf("result %+v", res)
+	}
+
+	m.copies = nil
+
+	again, err := run(t, m, "2026-11")
+	if err != nil || !again.AlreadyPresent || len(m.copies) != 0 {
+		t.Fatalf("second run: %+v %v, copies %v", again, err, m.copies)
+	}
+}
+
+func TestADamagedCopyFails(t *testing.T) {
+	m := archive()
+	if _, err := run(t, m, "2026-11"); err != nil {
+		t.Fatal(err)
+	}
+
+	delete(m.objects, "dst/ns/pg/pg-g1/base/20261102T020000/data.tar")
+
+	if _, err := run(t, m, "2026-11"); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestNoBackupInTheMonthFails(t *testing.T) {
+	if _, err := run(t, archive(), "2026-12"); err == nil || !strings.Contains(err.Error(), "no completed base backup") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAMissingSegmentFailsAndCopiesNothing(t *testing.T) {
+	m := archive()
+	delete(m.objects, srcDir+"wals/0000000200000001/000000020000000100000000")
+
+	if _, err := run(t, m, "2026-11"); err == nil || !strings.Contains(err.Error(), "not archived") {
+		t.Fatalf("err = %v", err)
+	}
+
+	if len(m.copies) != 0 {
+		t.Fatalf("copied %v", m.copies)
+	}
+}
+
+func TestAFailedCopyLeavesNoManifestAndNoBackupInfo(t *testing.T) {
+	m := archive()
+	m.failOn = "data.tar"
+
+	if _, err := run(t, m, "2026-11"); err == nil {
+		t.Fatal("want an error")
+	}
+
+	for k := range m.objects {
+		if strings.HasPrefix(k, "dst/") && (strings.HasSuffix(k, "backup.info") || strings.HasSuffix(k, ".json")) {
+			t.Fatalf("%s written after a failed copy", k)
+		}
+	}
+}
+
+func TestRefusesTheSourceAsDestination(t *testing.T) {
+	o := options("2026-11")
+	o.Destination = o.Source
+
+	if _, err := Run(context.Background(), archive(), o, time.Now()); err == nil {
+		t.Fatal("want an error")
+	}
+}
+
+func TestSegmentsOfAnotherSegmentSize(t *testing.T) {
+	got, err := Segments("00000001000000000000003F", "000000010000000100000000", 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{"00000001000000000000003F", "000000010000000100000000"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestCopySourceEscapes(t *testing.T) {
+	if got := copySource("b", "a b/c+d"); got != "b/a%20b/c%2Bd" {
+		t.Fatalf("got %q", got)
+	}
+}
