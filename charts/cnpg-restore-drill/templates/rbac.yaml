@@ -7,8 +7,8 @@ In the source namespace it may only read: its source Cluster (by name), the
 ObjectStores, the Database objects and the volume claims. */}}
 {{- $results := list }}
 {{- range $e := include "cnpg-restore-drill.resolved" . | fromJsonArray }}
-{{- $results = append $results (printf "%s-result" $e.drillName) }}
-{{- $runner := include "cnpg-restore-drill.runnerName" $e.drillName }}
+{{- $results = append $results (printf "%s-result" $e.jobName) }}
+{{- $runner := include "cnpg-restore-drill.runnerName" $e.jobName }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -53,7 +53,7 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, update]
-    resourceNames: [{{ $e.drillName }}-result]
+    resourceNames: [{{ $e.jobName }}-result]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

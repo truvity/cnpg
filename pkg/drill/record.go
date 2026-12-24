@@ -34,7 +34,11 @@ const (
 // failed. The ConfigMap is the durable state between runs; cnpgctl
 // drill-metrics exports it.
 func Record(ctx context.Context, k Kube, rep *Report) error {
-	name := ResultName(rep.DrillName)
+	record := rep.ResultName
+	if record == "" {
+		record = rep.DrillName
+	}
+	name := ResultName(record)
 	ok := !rep.Failed()
 	data := map[string]string{
 		KeySourceNamespace: rep.SourceNamespace,

@@ -1,0 +1,7 @@
+# A jobName of its own is not exported, so the exporter must be off.
+defaults:
+  storageClass: example-delete
+drills:
+  - namespace: shop
+    cluster: shop-pg
+    jobName: shop-pg-monthly-restore

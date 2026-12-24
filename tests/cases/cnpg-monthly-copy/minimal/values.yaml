@@ -1,0 +1,10 @@
+# One copy, only the required keys.
+defaults:
+  region: example-region-1
+copies:
+  - cluster: shop-pg
+    source:
+      bucket: example-shop-archive
+      serverName: shop-pg-g1
+    destination:
+      bucket: example-shop-monthly

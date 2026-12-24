@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "cnpg-monthly-copy values",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63,
+      "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$"
+    },
+    "bucket": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    }
+  },
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schedule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "region": {
+          "type": "string"
+        },
+        "timeoutMinutes": {
+          "type": "integer",
+          "minimum": 10
+        },
+        "suspend": {
+          "type": "boolean"
+        }
+      }
+    },
+    "copies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cluster",
+          "source",
+          "destination"
+        ],
+        "properties": {
+          "cluster": {
+            "$ref": "#/definitions/name"
+          },
+          "serviceAccount": {
+            "$ref": "#/definitions/name"
+          },
+          "schedule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "region": {
+            "type": "string"
+          },
+          "timeoutMinutes": {
+            "type": "integer",
+            "minimum": 10
+          },
+          "suspend": {
+            "type": "boolean"
+          },
+          "acceptedMissing": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "bucket"
+            ],
+            "properties": {
+              "bucket": {
+                "$ref": "#/definitions/bucket"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "serverName": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "generation": {
+                "type": "string"
+              }
+            }
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "bucket"
+            ],
+            "properties": {
+              "bucket": {
+                "$ref": "#/definitions/bucket"
+              },
+              "prefix": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "resources": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "tolerations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "podLabels": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "podAnnotations": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "successfulJobsHistoryLimit": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "failedJobsHistoryLimit": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "alerts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "PrometheusRule",
+            "VMRule"
+          ]
+        },
+        "maxAgeSeconds": {
+          "type": "integer",
+          "minimum": 86400
+        },
+        "severity": {
+          "type": "string"
+        },
+        "ruleLabels": {
+          "$ref": "#/definitions/stringMap"
+        }
+      }
+    },
+    "commonLabels": {
+      "$ref": "#/definitions/stringMap"
+    }
+  }
+}

@@ -1,0 +1,182 @@
+---
+# Source: cnpg-monthly-copy/templates/cronjobs.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: primary-pg-monthly-copy
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: cnpg-monthly-copy
+    app.kubernetes.io/instance: cnpg-monthly-copy
+    app.kubernetes.io/managed-by: Helm
+    example.com/owner: platform
+    cnpg-monthly-copy/source-cluster: primary-pg
+spec:
+  schedule: "30 6 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  suspend: false
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cnpg-monthly-copy
+        app.kubernetes.io/instance: cnpg-monthly-copy
+        app.kubernetes.io/managed-by: Helm
+        example.com/owner: platform
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 21600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: cnpg-monthly-copy
+            app.kubernetes.io/instance: cnpg-monthly-copy
+            app.kubernetes.io/managed-by: Helm
+            example.com/owner: platform
+            cnpg-monthly-copy/source-cluster: primary-pg
+          annotations:
+            example.com/note: monthly
+        spec:
+          serviceAccountName: primary-pg-restore
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: monthly-copy
+              image: ghcr.io/truvity/cnpg/cnpgctl:v0.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+              imagePullPolicy: IfNotPresent
+              args:
+                - monthly-copy
+                - --source=s3://example-shop-archive/shop/shop-primary-pg
+                - --server-name=shop-pg-g1
+                - --destination=s3://example-shared-monthly/shop/shop-primary-pg
+                - --region=example-region-1
+              resources:
+                limits:
+                  memory: 256Mi
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+
+---
+# Source: cnpg-monthly-copy/templates/cronjobs.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: billing-pg-monthly-copy
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: cnpg-monthly-copy
+    app.kubernetes.io/instance: cnpg-monthly-copy
+    app.kubernetes.io/managed-by: Helm
+    example.com/owner: platform
+    cnpg-monthly-copy/source-cluster: billing-pg
+spec:
+  schedule: "45 7 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  suspend: true
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cnpg-monthly-copy
+        app.kubernetes.io/instance: cnpg-monthly-copy
+        app.kubernetes.io/managed-by: Helm
+        example.com/owner: platform
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: cnpg-monthly-copy
+            app.kubernetes.io/instance: cnpg-monthly-copy
+            app.kubernetes.io/managed-by: Helm
+            example.com/owner: platform
+            cnpg-monthly-copy/source-cluster: billing-pg
+          annotations:
+            example.com/note: monthly
+        spec:
+          serviceAccountName: billing-pg-restore
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: monthly-copy
+              image: ghcr.io/truvity/cnpg/cnpgctl:v0.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+              imagePullPolicy: IfNotPresent
+              args:
+                - monthly-copy
+                - --source=s3://example-billing-archive/shop/billing-pg
+                - --server-name=billing-pg-g2
+                - --destination=s3://example-shared-monthly/billing/billing-pg
+                - --region=example-region-1
+              resources:
+                limits:
+                  memory: 256Mi
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+
+---
+# Source: cnpg-monthly-copy/templates/alerts.yaml
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: cnpg-monthly-copy-monthly-copy
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: cnpg-monthly-copy
+    app.kubernetes.io/instance: cnpg-monthly-copy
+    app.kubernetes.io/managed-by: Helm
+    example.com/owner: platform
+spec:
+  groups:
+    - name: cnpg-monthly-copy-monthly-copy
+      rules:
+        - alert: CnpgMonthlyCopyMissing
+          expr: "time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace=\"shop\",cronjob=\"primary-pg-monthly-copy\"} or kube_cronjob_created{namespace=\"shop\",cronjob=\"primary-pg-monthly-copy\"}) > 259200 or absent(kube_cronjob_created{namespace=\"shop\",cronjob=\"primary-pg-monthly-copy\"})"
+          for: 1h
+          labels:
+            severity: warning
+            cluster: primary-pg
+            team: platform
+          annotations:
+            summary: "No monthly copy of shop/primary-pg"
+            description: "The monthly copy CronJob shop/primary-pg-monthly-copy has not succeeded for 259200 seconds, or does not exist: a month may have no long-kept copy. The log of its newest Job names each missing month."
+        - alert: CnpgMonthlyCopyMissing
+          expr: "time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace=\"shop\",cronjob=\"billing-pg-monthly-copy\"} or kube_cronjob_created{namespace=\"shop\",cronjob=\"billing-pg-monthly-copy\"}) > 259200 or absent(kube_cronjob_created{namespace=\"shop\",cronjob=\"billing-pg-monthly-copy\"})"
+          for: 1h
+          labels:
+            severity: warning
+            cluster: billing-pg
+            team: platform
+          annotations:
+            summary: "No monthly copy of shop/billing-pg"
+            description: "The monthly copy CronJob shop/billing-pg-monthly-copy has not succeeded for 259200 seconds, or does not exist: a month may have no long-kept copy. The log of its newest Job names each missing month."

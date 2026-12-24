@@ -26,6 +26,9 @@ const (
 	LabelDrill = "cnpg-restore-drill/drill"
 	// LabelResult marks a result ConfigMap.
 	LabelResult = "cnpg-restore-drill/result"
+	// LabelRun names the run that created a drill object: a run deletes at its
+	// end only what carries its own.
+	LabelRun = "cnpg-restore-drill/run"
 
 	// externalClusterName is the drill's name for the archive it recovers.
 	externalClusterName = "origin"
@@ -45,11 +48,15 @@ func toUnstructured(in any) (map[string]any, error) {
 }
 
 func (p *Plan) labels() map[string]any {
-	return map[string]any{
+	l := map[string]any{
 		LabelManagedBy:       ManagedBy,
 		LabelSourceNamespace: p.Options.Namespace,
 		LabelSourceCluster:   p.Options.Cluster,
 	}
+	if p.Options.runID != "" {
+		l[LabelRun] = p.Options.runID
+	}
+	return l
 }
 
 // ObjectStore builds the drill's ObjectStore: the source's archive location,

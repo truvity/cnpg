@@ -82,6 +82,22 @@ always the first and only one, so the Sid number is 1. */}}
 {{- else }}
 {{- $stmts = append $stmts (dict "Sid" (printf "List%s" $n) "Effect" "Allow" "Action" (list "s3:ListBucket") "Resource" $arn) }}
 {{- end }}
+{{- /* restore.monthlyCopy: the restore role also writes (and reads back) one
+prefix of a second bucket, the long-kept monthly copies (chart
+cnpg-monthly-copy). No delete, no retention and no bypass action. That bucket
+is SSE-KMS by default with its own key, admitted by alias through S3 for this
+bucket only. */}}
+{{- with .copy }}
+{{- $carn := printf "arn:%s:s3:::%s" $.partition .bucket }}
+{{- $stmts = append $stmts (dict "Sid" "Copy1Object" "Effect" "Allow" "Action" (list "s3:PutObject" "s3:GetObject" "s3:AbortMultipartUpload" "s3:ListMultipartUploadParts") "Resource" (printf "%s/%s*" $carn .prefix)) }}
+{{- $stmts = append $stmts (dict "Sid" "Copy1List" "Effect" "Allow" "Action" (list "s3:ListBucket") "Resource" $carn "Condition" (dict "StringLikeIfExists" (dict "s3:prefix" (list (printf "%s*" .prefix))))) }}
+{{- $suffix := ternary "amazonaws.com.cn" "amazonaws.com" (eq $.partition "aws-cn") }}
+{{- $stmts = append $stmts (dict "Sid" "Copy1Kms" "Effect" "Allow" "Action" (list "kms:GenerateDataKey*" "kms:Decrypt")
+  "Resource" (printf "arn:%s:kms:%s:%s:key/*" $.partition $.region .kms.accountID)
+  "Condition" (dict
+    "ForAnyValue:StringEquals" (dict "kms:ResourceAliases" .kms.keyAlias)
+    "StringEquals" (dict "kms:ViaService" (printf "s3.%s.%s" $.region $suffix) "kms:EncryptionContext:aws:s3:arn" $carn))) }}
+{{- end }}
 {{- dict "Version" "2012-10-17" "Statement" $stmts | toJson -}}
 {{- end -}}
 

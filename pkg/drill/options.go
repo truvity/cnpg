@@ -67,6 +67,10 @@ type Options struct {
 	// must equal the restore ServiceAccount's name: CloudNativePG runs the
 	// Cluster's pods as the ServiceAccount named after the Cluster.
 	DrillName string
+	// ResultName names the result ConfigMap, <ResultName>-result (default:
+	// DrillName). A second drill of one source, such as of its long-kept
+	// copy, records under another name.
+	ResultName string
 
 	// The archive coordinates. Each one left empty is taken from the source
 	// Cluster's WAL-archiving plugin entry and its ObjectStore.
@@ -142,6 +146,15 @@ type Options struct {
 	// Now is the clock (default time.Now).
 	Now func() time.Time
 
+	// DatabasesFromRestore, with no Databases given, expects whatever the
+	// restore holds instead of the source's list: for an archive older than
+	// the source, such as a long-kept monthly copy, where a database created
+	// since is not missing.
+	DatabasesFromRestore bool
+
+	// runID marks what this run creates, so that it deletes nothing else.
+	runID string
+
 	// mutate, when set (tests), changes the built objects before the safety
 	// check, to prove the check refuses what it must.
 	mutate func(cluster, store *unstructured.Unstructured)
@@ -178,6 +191,12 @@ func (o Options) withDefaults() (Options, error) {
 	}
 	if !dnsLabel.MatchString(o.DrillName) || len(o.DrillName) > MaxClusterName {
 		return o, fmt.Errorf("drill name %q must be a DNS label of at most %d characters (a CloudNativePG Cluster name)", o.DrillName, MaxClusterName)
+	}
+	if o.ResultName == "" {
+		o.ResultName = o.DrillName
+	}
+	if !dnsLabel.MatchString(o.ResultName) || len(o.ResultName) > MaxClusterName {
+		return o, fmt.Errorf("result name %q must be a DNS label of at most %d characters", o.ResultName, MaxClusterName)
 	}
 	if o.DrillNamespace == o.Namespace && o.DrillName == o.Cluster {
 		return o, fmt.Errorf("drill name %q is the source cluster itself", o.DrillName)

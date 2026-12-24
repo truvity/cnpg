@@ -1,0 +1,17 @@
+# A restore test of a source's monthly copy: the same restore identity
+# (drillName), its own CronJob and result, no exporter.
+defaults:
+  storageClass: example-delete
+exporter:
+  enabled: false
+drills:
+  - namespace: shop
+    cluster: shop-pg
+    jobName: shop-pg-monthly-restore
+    schedule: "0 6 15 1,4,7,10 *"
+    archive:
+      bucket: example-shop-monthly
+      project: shop
+      generation: g1
+    checks:
+      maxRecoveryPointAgeHours: 1080

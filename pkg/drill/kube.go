@@ -24,6 +24,10 @@ import (
 // not exist.
 var ErrNotFound = errors.New("not found")
 
+// ErrAlreadyExists is what Kube.Create returns, wrapped or not, when an object
+// of that name is there.
+var ErrAlreadyExists = errors.New("already exists")
+
 // The API resources the drill reads and writes.
 var (
 	ClusterGVR     = schema.GroupVersionResource{Group: "postgresql.cnpg.io", Version: "v1", Resource: "clusters"}
@@ -121,6 +125,9 @@ func (k *KubeClient) Get(ctx context.Context, gvr schema.GroupVersionResource, n
 // Create implements Kube.
 func (k *KubeClient) Create(ctx context.Context, gvr schema.GroupVersionResource, obj *unstructured.Unstructured) error {
 	_, err := k.dyn.Resource(gvr).Namespace(obj.GetNamespace()).Create(ctx, obj, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("%w: %v", ErrAlreadyExists, err)
+	}
 	return err
 }
 

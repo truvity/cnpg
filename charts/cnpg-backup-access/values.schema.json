@@ -80,7 +80,26 @@
               "enabled": { "type": "boolean" },
               "serviceAccount": { "$ref": "#/definitions/k8sName" },
               "namespace": { "$ref": "#/definitions/k8sName" },
-              "createServiceAccount": { "type": "boolean" }
+              "createServiceAccount": { "type": "boolean" },
+              "monthlyCopy": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["bucket", "kms"],
+                "description": "The restore role may also write and read back one prefix of a second bucket, where the monthly copies are kept (chart cnpg-monthly-copy). No delete right.",
+                "properties": {
+                  "bucket": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" },
+                  "prefix": { "type": "string", "description": "Default: the cluster's prefix." },
+                  "kms": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["keyAlias", "accountID"],
+                    "properties": {
+                      "keyAlias": { "type": "string", "pattern": "^alias/[A-Za-z0-9/_-]+$" },
+                      "accountID": { "type": "string", "pattern": "^[0-9]{12}$" }
+                    }
+                  }
+                }
+              }
             }
           }
         }

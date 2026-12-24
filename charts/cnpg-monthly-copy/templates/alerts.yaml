@@ -1,0 +1,34 @@
+{{- if and .Values.copies .Values.alerts.enabled }}
+---
+{{- if eq .Values.alerts.kind "VMRule" }}
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+{{- else }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+{{- end }}
+metadata:
+  name: {{ .Release.Name }}-monthly-copy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cnpg-monthly-copy.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: {{ .Release.Name }}-monthly-copy
+      rules:
+        {{- range $e := include "cnpg-monthly-copy.resolved" . | fromJsonArray }}
+        {{- $sel := printf "namespace=%q,cronjob=%q" $.Release.Namespace $e.jobName }}
+        - alert: CnpgMonthlyCopyMissing
+          expr: {{ printf "time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{%s} or kube_cronjob_created{%s}) > %d or absent(kube_cronjob_created{%s})" $sel $sel (int $.Values.alerts.maxAgeSeconds) $sel | quote }}
+          for: 1h
+          labels:
+            severity: {{ $.Values.alerts.severity }}
+            cluster: {{ $e.cluster }}
+            {{- with $.Values.alerts.ruleLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          annotations:
+            summary: {{ printf "No monthly copy of %s/%s" $.Release.Namespace $e.cluster | quote }}
+            description: {{ printf "The monthly copy CronJob %s/%s has not succeeded for %d seconds, or does not exist: a month may have no long-kept copy. The log of its newest Job names each missing month." $.Release.Namespace $e.jobName (int $.Values.alerts.maxAgeSeconds) | quote }}
+        {{- end }}
+{{- end }}

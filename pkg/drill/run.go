@@ -5,11 +5,16 @@ package drill
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"time"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 // ErrInProgress is returned when a drill of the same source is already
@@ -58,10 +63,16 @@ func Run(ctx context.Context, deps Deps, opt Options) (*Report, error) {
 	if deps.Out == nil {
 		deps.Out = io.Discard
 	}
+	id := make([]byte, 8)
+	if _, err := rand.Read(id); err != nil {
+		return nil, fmt.Errorf("run id: %w", err)
+	}
+	o.runID = hex.EncodeToString(id)
 	rep := &Report{
 		SourceNamespace: o.Namespace, SourceCluster: o.Cluster,
 		DrillNamespace: o.DrillNamespace, DrillName: o.DrillName,
-		StartedAt: o.Now().UTC(),
+		ResultName: o.ResultName,
+		StartedAt:  o.Now().UTC(),
 	}
 	d := &driller{k: deps.Kube, plan: &Plan{Options: o}, out: deps.Out, log: newRecoveryLog(), newProber: deps.NewProber}
 
@@ -136,12 +147,10 @@ func (d *driller) run(ctx context.Context, rep *Report) error {
 	defer d.teardown(ctx, rep)
 
 	if err := d.k.Create(ctx, ObjectStoreGVR, store); err != nil {
-		rep.fail("create", "ObjectStore %s/%s: %v", o.DrillNamespace, store.GetName(), err)
-		return nil
+		return rep.createFailed("ObjectStore", o.DrillNamespace, store.GetName(), err)
 	}
 	if err := d.k.Create(ctx, ClusterGVR, cluster); err != nil {
-		rep.fail("create", "Cluster %s/%s: %v", o.DrillNamespace, o.DrillName, err)
-		return nil
+		return rep.createFailed("Cluster", o.DrillNamespace, o.DrillName, err)
 	}
 	d.logf("created ObjectStore %s and Cluster %s in %s; recovering %s (server %s)", store.GetName(), o.DrillName, o.DrillNamespace, plan.DestinationPath, plan.ServerName)
 	rep.pass("create", "ObjectStore %s and Cluster %s in %s", store.GetName(), o.DrillName, o.DrillNamespace)
@@ -164,6 +173,18 @@ func (d *driller) run(ctx context.Context, rep *Report) error {
 	return nil
 }
 
+// createFailed records a failed create. An object that is already there was
+// made by a run that started at the same moment: that one goes on.
+func (r *Report) createFailed(kind, namespace, name string, err error) error {
+	if errors.Is(err, ErrAlreadyExists) {
+		err = fmt.Errorf("%w: %s %s/%s exists", ErrInProgress, kind, namespace, name)
+		r.add("one drill at a time", Skip, "%v", err)
+		return err
+	}
+	r.fail("create", "%s %s/%s: %v", kind, namespace, name, err)
+	return nil
+}
+
 // awaitLogs gives the recovery log readers a bounded moment to finish: the
 // Job has ended once the Cluster is healthy, so their streams are at EOF.
 func (d *driller) awaitLogs(limit time.Duration) {
@@ -177,9 +198,9 @@ func (d *driller) awaitLogs(limit time.Duration) {
 }
 
 // clearExisting enforces one drill at a time per source. An existing drill
-// Cluster younger than the timeout is a drill in progress (ErrInProgress);
-// an older one is stale and deleted first, with a leftover ObjectStore. An
-// object of either name the drill did not create is never touched.
+// Cluster or ObjectStore younger than the timeout is a drill in progress
+// (ErrInProgress); an older one is stale and deleted first. An object of
+// either name no drill created is never touched.
 func (d *driller) clearExisting(ctx context.Context) error {
 	o := d.plan.Options
 	c, err := d.k.Get(ctx, ClusterGVR, o.DrillNamespace, o.DrillName)
@@ -203,46 +224,70 @@ func (d *driller) clearExisting(ctx context.Context) error {
 		return fmt.Errorf("read ObjectStore %s/%s: %w", o.DrillNamespace, StoreName(o.DrillName), err)
 	case !managed(s):
 		return fmt.Errorf("an ObjectStore %s/%s exists that no drill created: refusing to touch it", o.DrillNamespace, StoreName(o.DrillName))
+	case c == nil && o.Now().Sub(s.GetCreationTimestamp().Time) < o.Timeout:
+		// Another run between its two creates.
+		return fmt.Errorf("%w: ObjectStore %s/%s was created within the timeout %s", ErrInProgress, o.DrillNamespace, StoreName(o.DrillName), o.Timeout)
 	}
 	if c == nil && s == nil {
 		return nil
 	}
 	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), o.TeardownTimeout)
 	defer cancel()
-	return d.deleteAll(tctx)
+	_, err = d.deleteAll(tctx, managed)
+	return err
 }
 
-// teardown deletes the drill's Cluster and ObjectStore and waits until the
-// Cluster, its pods and its volume claims are gone.
+// teardown deletes the Cluster and ObjectStore THIS run created and waits
+// until the Cluster, its pods and its volume claims are gone. Another run's
+// objects of the same names are left alone.
 func (d *driller) teardown(ctx context.Context, rep *Report) {
 	o := d.plan.Options
 	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), o.TeardownTimeout)
 	defer cancel()
 	started := time.Now()
-	if err := d.deleteAll(tctx); err != nil {
+	mine := func(obj *unstructured.Unstructured) bool {
+		return managed(obj) && obj.GetLabels()[LabelRun] == o.runID
+	}
+	deleted, err := d.deleteAll(tctx, mine)
+	if err != nil {
 		rep.fail("teardown", "%v", err)
+		return
+	}
+	if !deleted {
 		return
 	}
 	rep.pass("teardown", "Cluster %s and ObjectStore %s deleted, with their pods and volume claims, in %s", o.DrillName, StoreName(o.DrillName), time.Since(started).Round(time.Second))
 	d.logf("teardown done")
 }
 
-func (d *driller) deleteAll(ctx context.Context) error {
+// deleteAll deletes the drill's Cluster and ObjectStore that own accepts, and
+// reports whether it deleted either.
+func (d *driller) deleteAll(ctx context.Context, own func(*unstructured.Unstructured) bool) (bool, error) {
 	o := d.plan.Options
 	var errs []string
-	// Only what a drill created: never an object without the label.
-	if c, err := d.k.Get(ctx, ClusterGVR, o.DrillNamespace, o.DrillName); err == nil && managed(c) {
-		if err := d.k.Delete(ctx, ClusterGVR, o.DrillNamespace, o.DrillName); err != nil {
-			errs = append(errs, fmt.Sprintf("delete Cluster: %v", err))
-		}
-	}
-	if s, err := d.k.Get(ctx, ObjectStoreGVR, o.DrillNamespace, StoreName(o.DrillName)); err == nil && managed(s) {
-		if err := d.k.Delete(ctx, ObjectStoreGVR, o.DrillNamespace, StoreName(o.DrillName)); err != nil {
-			errs = append(errs, fmt.Sprintf("delete ObjectStore: %v", err))
+	deleted := false
+	for _, obj := range []struct {
+		gvr        schema.GroupVersionResource
+		kind, name string
+	}{{ClusterGVR, "Cluster", o.DrillName}, {ObjectStoreGVR, "ObjectStore", StoreName(o.DrillName)}} {
+		found, err := d.k.Get(ctx, obj.gvr, o.DrillNamespace, obj.name)
+		switch {
+		case errors.Is(err, ErrNotFound):
+		case err != nil:
+			errs = append(errs, fmt.Sprintf("read %s: %v", obj.kind, err))
+		case own(found):
+			if err := d.k.Delete(ctx, obj.gvr, o.DrillNamespace, obj.name); err != nil {
+				errs = append(errs, fmt.Sprintf("delete %s: %v", obj.kind, err))
+				continue
+			}
+			deleted = true
 		}
 	}
 	if len(errs) > 0 {
-		return errors.New(strings.Join(errs, "; "))
+		return deleted, errors.New(strings.Join(errs, "; "))
+	}
+	if !deleted {
+		return false, nil
 	}
 	selector := labelCluster + "=" + o.DrillName
 	for {
@@ -257,11 +302,11 @@ func (d *driller) deleteAll(ctx context.Context) error {
 			left = append(left, fmt.Sprintf("%d volume claims", len(pvcs)))
 		}
 		if len(left) == 0 {
-			return nil
+			return true, nil
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("still present after the teardown timeout: %s (delete them by hand: kubectl -n %s delete cluster.postgresql.cnpg.io/%s objectstore.barmancloud.cnpg.io/%s)",
+			return true, fmt.Errorf("still present after the teardown timeout: %s (delete them by hand: kubectl -n %s delete cluster.postgresql.cnpg.io/%s objectstore.barmancloud.cnpg.io/%s)",
 				strings.Join(left, ", "), o.DrillNamespace, o.DrillName, StoreName(o.DrillName))
 		case <-time.After(o.PollInterval):
 		}

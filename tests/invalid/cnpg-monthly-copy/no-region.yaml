@@ -1,0 +1,5 @@
+# No region.
+copies:
+  - cluster: shop-pg
+    source: {bucket: example-a, serverName: shop-pg-g1}
+    destination: {bucket: example-b}
