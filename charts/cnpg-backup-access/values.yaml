@@ -55,10 +55,14 @@ bucket:
     keyAlias: ""
     # The account the key lives in (the vault).
     accountID: ""
-    # After the bucket's default key was changed: the aliases of the keys that
-    # older objects are still encrypted with. The roles may only decrypt with
-    # them. Keep an alias here until the last object under its key has expired.
+    # To change the bucket's default key: keyAlias names the new key and this
+    # lists the old one, with previousKeyAccess saying what the roles may do
+    # with it. Order: (1) previousKeyAccess: write, so the archive goes on
+    # while the bucket still encrypts with the old key; (2) change the
+    # bucket's default key; (3) previousKeyAccess: decrypt; (4) drop the alias
+    # once the last object under its key has expired.
     # previousKeyAliases: [alias/vault/<env>/<old name>]
+    # previousKeyAccess: write
 
 # One entry per CloudNativePG cluster; see the README for the fields.
 clusters: []

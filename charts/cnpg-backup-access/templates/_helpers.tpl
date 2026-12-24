@@ -72,7 +72,8 @@ always the first and only one, so the Sid number is 1. */}}
     "ForAnyValue:StringEquals" (dict "kms:ResourceAliases" .kms.keyAlias)
     "StringEquals" (dict "kms:ViaService" (printf "s3.%s.%s" .region $suffix) "kms:EncryptionContext:aws:s3:arn" $arn))) }}
 {{- with .kms.previousKeyAliases }}
-{{- $stmts = append $stmts (dict "Sid" (printf "KmsPrevious%s" $n) "Effect" "Allow" "Action" (list "kms:Decrypt")
+{{- $previous := ternary $actions (list "kms:Decrypt") (eq $.kms.previousKeyAccess "write") }}
+{{- $stmts = append $stmts (dict "Sid" (printf "KmsPrevious%s" $n) "Effect" "Allow" "Action" $previous
   "Resource" (printf "arn:%s:kms:%s:%s:key/*" $.partition $.region $.kms.accountID)
   "Condition" (dict
     "ForAnyValue:StringEquals" (dict "kms:ResourceAliases" .)

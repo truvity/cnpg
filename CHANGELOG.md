@@ -6,7 +6,7 @@ upgrade is expected to clear.
 
 ## Unreleased
 
-- **Added (chart `cnpg-backup-access`, Go package `backupstore`): `bucket.kms.previousKeyAliases` (`VaultKey.PreviousAliases`), so a bucket's default key can be changed without losing the older backups.** S3 encrypts new objects with the new key; the objects already there stay under the old one. Each role gains a `KmsPrevious…` statement that allows `kms:Decrypt` only, through S3, for its bucket only, on the keys that carry one of the listed aliases. Remove an alias once the last object under its key has expired. **No default change:** unset renders nothing.
+- **Added (chart `cnpg-backup-access`, Go package `backupstore`): `bucket.kms.previousKeyAliases` with `previousKeyAccess` (`VaultKey.PreviousAliases`, `PreviousAccess`), so a bucket's default key can be changed without stopping the archive or losing the older backups.** Each role gains a `KmsPrevious…` statement, through S3 and for its bucket only, on the keys that carry one of the listed aliases. `previousKeyAccess: write` gives the role there what it has on `keyAlias` (the archiver writes and reads, the restorer reads): use it while the bucket may still encrypt with the old key. `previousKeyAccess: decrypt` allows `kms:Decrypt` only: use it once the bucket encrypts with the new key, and remove the alias when the last object under the old key has expired. The value is required with the aliases. **No default change:** unset renders nothing.
 
 ## v2.53.0
 

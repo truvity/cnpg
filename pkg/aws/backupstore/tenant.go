@@ -302,14 +302,39 @@ type VaultKey struct {
 	// Region is the key's and the bucket's region.
 	Region string
 	// PreviousAliases are the aliases of keys that older objects of the
-	// bucket are still encrypted with, after the bucket's default key was
-	// changed. A role may only decrypt with them. Keep an alias here until
-	// the last object under its key has expired.
+	// bucket are still encrypted with, or are still being written with,
+	// while the bucket's default key is changed. Keep an alias here until the
+	// last object under its key has expired. PreviousAccess says what a role
+	// may do with them.
 	PreviousAliases []string
+	// PreviousAccess is required with PreviousAliases, and only with them.
+	// PreviousKeyWrite while the bucket may still encrypt new objects with an
+	// older key (before and during the change of its default);
+	// PreviousKeyDecrypt once it encrypts with Alias.
+	PreviousAccess PreviousKeyAccess
 }
+
+// PreviousKeyAccess is what a role may do with the keys of
+// VaultKey.PreviousAliases.
+type PreviousKeyAccess string
+
+const (
+	// PreviousKeyWrite gives each role on the older keys what it has on the
+	// current one: the archiver writes and reads, the restorer reads.
+	PreviousKeyWrite PreviousKeyAccess = "write"
+	// PreviousKeyDecrypt lets every role only decrypt with the older keys.
+	PreviousKeyDecrypt PreviousKeyAccess = "decrypt"
+)
 
 func (v VaultKey) validate() []error {
 	var errs []error
+
+	switch {
+	case len(v.PreviousAliases) == 0 && v.PreviousAccess != "":
+		errs = append(errs, errors.New("tenant role policy: VaultKey.PreviousAccess needs PreviousAliases"))
+	case len(v.PreviousAliases) > 0 && v.PreviousAccess != PreviousKeyWrite && v.PreviousAccess != PreviousKeyDecrypt:
+		errs = append(errs, fmt.Errorf("tenant role policy: VaultKey.PreviousAccess %q is neither %q nor %q", v.PreviousAccess, PreviousKeyWrite, PreviousKeyDecrypt))
+	}
 
 	for _, alias := range v.PreviousAliases {
 		if !strings.HasPrefix(alias, "alias/") || alias == "alias/" || strings.HasPrefix(alias, "alias/aws/") || strings.ContainsAny(alias, "*?") {
@@ -514,7 +539,12 @@ func TenantRolePolicy(a TenantRolePolicyArgs) (string, error) {
 			statements = append(statements, vaultKeyStatement("Kms"+n, actions, partition, a.BucketARN, *a.VaultKey))
 
 			if previous := a.VaultKey.PreviousAliases; len(previous) > 0 {
-				st := vaultKeyStatement("KmsPrevious"+n, []string{actKMSDecrypt}, partition, a.BucketARN, *a.VaultKey)
+				previousActions := []string{actKMSDecrypt}
+				if a.VaultKey.PreviousAccess == PreviousKeyWrite {
+					previousActions = actions
+				}
+
+				st := vaultKeyStatement("KmsPrevious"+n, previousActions, partition, a.BucketARN, *a.VaultKey)
 				st[polCondition].(map[string]any)["ForAnyValue:StringEquals"] = map[string]any{"kms:ResourceAliases": previous}
 				statements = append(statements, st)
 			}
