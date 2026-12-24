@@ -38,7 +38,8 @@
           "properties": {
             "keyAlias": { "type": "string", "pattern": "^(alias/[A-Za-z0-9/_-]+)?$", "description": "The key's alias, alias/<name> (not alias/aws/...)." },
             "accountID": { "type": "string", "pattern": "^([0-9]{12})?$", "description": "The account the key lives in (the vault)." },
-            "previousKeyAliases": { "type": "array", "items": { "type": "string", "pattern": "^alias/[A-Za-z0-9/_-]+$" }, "description": "Aliases of keys that older objects are still encrypted with, after the bucket's default key was changed. Decrypt only." }
+            "previousKeyAliases": { "type": "array", "items": { "type": "string", "pattern": "^alias/[A-Za-z0-9/_-]+$" }, "description": "Aliases of the keys the bucket's objects were or still are encrypted with, while and after its default key is changed. Needs previousKeyAccess." },
+            "previousKeyAccess": { "type": "string", "enum": ["write", "decrypt"], "description": "What the roles may do with the previousKeyAliases keys: write (as with keyAlias) while the bucket may still encrypt with them, decrypt once it no longer does." }
           }
         }
       }
