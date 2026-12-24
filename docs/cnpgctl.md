@@ -319,10 +319,12 @@ In Go: `drill.Run(ctx, drill.Deps{Kube: …}, drill.Options{…})`, with
 
 Copies a month's first restorable completed base backup of a barman-cloud
 archive, with the WAL that makes it consistent, into a second archive, and checks
-a copy that is already there. Without `--month` it does so for every month from
-the source's oldest base backup to the current one, and fails while any of them
-has no copy. Flags: `--source`, `--destination`, `--server-name`, `--region`,
-`--month`, `--endpoint-url`. It writes only to the destination and deletes
+a copy that is already there. Without `--month` it does so for every month up to
+the current one, from the source's oldest base backup or the first month the
+destination knows of, and fails while any of them has no copy. Flags:
+`--source`, `--destination`, `--server-name`, `--region`, `--month`,
+`--accept-missing` (repeatable: a month whose loss no longer fails the run),
+`--endpoint-url`. It writes only to the destination and deletes
 nothing. To backfill one month that the source still holds:
 
 ```sh

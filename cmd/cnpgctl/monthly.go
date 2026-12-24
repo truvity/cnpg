@@ -30,6 +30,14 @@ func runMonthlyCopy(ctx context.Context, args []string, stdout, stderr io.Writer
 		region      = fs.String("region", "", "region of the buckets (default: AWS_REGION)")
 		endpoint    = fs.String("endpoint-url", "", "S3 endpoint URL (default: AWS)")
 	)
+	var accepted []string
+	fs.Func("accept-missing", "a month, YYYY-MM, whose missing copy no longer fails the run (repeatable)", func(v string) error {
+		if _, err := time.Parse("2006-01", v); err != nil {
+			return fmt.Errorf("want YYYY-MM, got %q", v)
+		}
+		accepted = append(accepted, v)
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -40,7 +48,7 @@ func runMonthlyCopy(ctx context.Context, args []string, stdout, stderr io.Writer
 		return errors.New("--source, --destination and --server-name are required")
 	}
 	now := time.Now().UTC()
-	o := monthly.Options{Month: *month, Logf: func(format string, args ...any) {
+	o := monthly.Options{Month: *month, Accepted: accepted, Logf: func(format string, args ...any) {
 		_, _ = fmt.Fprintf(stderr, format+"\n", args...)
 	}}
 	for _, l := range []struct {

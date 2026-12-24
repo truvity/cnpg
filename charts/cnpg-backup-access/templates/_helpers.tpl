@@ -89,7 +89,7 @@ is SSE-KMS by default with its own key, admitted by alias through S3 for this
 bucket only. */}}
 {{- with .copy }}
 {{- $carn := printf "arn:%s:s3:::%s" $.partition .bucket }}
-{{- $stmts = append $stmts (dict "Sid" "Copy1Object" "Effect" "Allow" "Action" (list "s3:PutObject" "s3:GetObject" "s3:AbortMultipartUpload" "s3:ListMultipartUploadParts" "s3:PutObjectTagging") "Resource" (printf "%s/%s*" $carn .prefix)) }}
+{{- $stmts = append $stmts (dict "Sid" "Copy1Object" "Effect" "Allow" "Action" (list "s3:PutObject" "s3:GetObject" "s3:AbortMultipartUpload" "s3:ListMultipartUploadParts") "Resource" (printf "%s/%s*" $carn .prefix)) }}
 {{- $stmts = append $stmts (dict "Sid" "Copy1List" "Effect" "Allow" "Action" (list "s3:ListBucket") "Resource" $carn "Condition" (dict "StringLikeIfExists" (dict "s3:prefix" (list (printf "%s*" .prefix))))) }}
 {{- $suffix := ternary "amazonaws.com.cn" "amazonaws.com" (eq $.partition "aws-cn") }}
 {{- $stmts = append $stmts (dict "Sid" "Copy1Kms" "Effect" "Allow" "Action" (list "kms:GenerateDataKey*" "kms:Decrypt")

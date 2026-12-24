@@ -45,6 +45,8 @@ defaults:
 #      bucket: ""               # REQUIRED: a bucket whose lock and lifecycle keep
 #                               # the copies; never the source bucket
 #      prefix: ""               # default: the source's
+#    acceptedMissing: []        # months, "YYYY-MM", whose copy is lost for
+#                               # good: they no longer fail the Job
 #    # ...and any key of `defaults` above, for this copy only.
 copies: []
 

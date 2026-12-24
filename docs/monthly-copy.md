@@ -8,12 +8,24 @@ copy per database per month** in a second bucket with its own, long retention.
 ## What is kept
 
 For each month, the month's **first completed base backup that can be restored**
-and exactly the WAL from its `begin_wal` to its `end_wal`, plus the timeline
-history files (the backup's own timeline's is required, older ones are copied
-when the archive holds them). A completed backup with a missing segment or data
-file is passed over for the month's next one, and the log says why. Nothing
-else: there is **no point-in-time restore** in the long-kept copies. The copy is
-a barman-cloud archive of its own, so restoring it needs nothing from the source.
+and exactly the WAL from its `begin_wal` to its `end_wal`, plus whatever
+timeline history files the archive holds. A completed backup with a missing
+segment or data file is passed over for the month's next one, and the log says
+why. Nothing else: there is **no point-in-time restore** in the long-kept
+copies. The copy is a barman-cloud archive of its own, so restoring it needs
+nothing from the source.
+
+**A history file is not required.** A base backup starts in a segment of its
+own timeline, and PostgreSQL recovers it without the file: the conformance suite
+restores such an archive. That matters because an archive whose lifecycle
+expires every object after its retention expires the history file too, long
+after the last failover, and a server directory begun by recovery never had the
+older ones. Without one anywhere the run logs a warning and copies.
+
+A history file is shared by every month of its timeline and written to the
+destination once, so **its lock and its expiry count from the first month that
+used it**: it can be gone while later months of that timeline are still kept.
+Those restore without it, and the check of a month does not miss it.
 
 ## Design choice
 
@@ -36,11 +48,19 @@ that major version, or a restore followed by an upgrade.
 - `cnpgctl monthly-copy --source=s3://<bucket>/<prefix> --server-name=<name>
   --destination=s3://<bucket>/<prefix> --region=<region> [--month=YYYY-MM]`.
 - Chart `cnpg-monthly-copy`: one CronJob per source cluster, daily. A run goes
-  over every month from the source's oldest base backup to the current one. A
-  month with a manifest is only checked: every object still there with its size.
-  A month without one is copied. It fails while any of them has no copy, so a
-  month missed earlier is made up as long as the source holds it. A month from
-  before the cluster's first backup is not expected.
+  over every month up to the current one, from the source's oldest base backup
+  or the first month the destination knows of. A month with a manifest is only
+  checked: every object still there with its size. A month without one is
+  copied. It fails while any of them has no copy, and names each.
+- **A missed month stays missed.** A month a run could not copy leaves a marker,
+  `<server>/monthly/<YYYY-MM>.missed`, and a gap between copied months counts as
+  well. So the job keeps failing after the source has dropped that month, when
+  no copy can be made any more; it does not turn green over it. Once the loss is
+  recorded where your records are kept, list the month in
+  `copies[].acceptedMissing` (`--accept-missing=YYYY-MM`): it no longer fails the
+  job, and the alert can fire again for the next one. One alert covers all
+  months of a cluster, so a second missing month shows in the log, not as a
+  second alert. A month from before the cluster's first backup is not expected.
 - Chart `cnpg-backup-access`, `restore.monthlyCopy`: the cluster's **restore**
   role may also write and read back one prefix of the second bucket, so it is no
   longer a read-only role. No delete and no retention-bypass right, and no new
@@ -86,7 +106,7 @@ The chart does not create it. It needs:
 
 ## Alert
 
-A run succeeds only while every month the source still holds has a complete copy. With
+A run succeeds only while every due month has a complete copy or is accepted as missing. With
 `alerts.enabled`, the chart renders `CnpgMonthlyCopyMissing`: no successful run
 for `maxAgeSeconds` (three days), or no CronJob at all.
 
@@ -112,14 +132,24 @@ drills:
   - cluster: shop-pg
     jobName: shop-pg-monthly-restore
     # source: the MONTHLY bucket and prefix, the same serverName
-    # schedule: quarterly; checks: maxRecoveryPointAge of at least 45 days
+    # schedule: quarterly; checks: databases, maxRecoveryPointAgeHours (below)
 ```
 
 Run it as a release of its own and watch the CronJob's last success.
 
-Without `checks.databases` this drill expects whatever the restore holds, so a
-database created after the copy was taken does not fail it (and a database lost
-before the copy does not either; list `checks.databases` to assert some).
+**List `checks.databases`**, as for the drill of the archive: a database that
+vanished is then noticed. Without it this drill expects a user table in every
+database the restore holds except `postgres`, so an empty one (such as the
+database `initdb` creates and nothing uses) fails it unless
+`checks.minRows` gives it `0`. With the list, a database added since the newest
+copy was taken fails one run, until the next month's copy holds it.
+
+**What the drill proves.** It restores the newest copy only. To make it fail
+when the current month's copy is missing, set `maxRecoveryPointAgeHours` below
+the age of the previous month's copy on the drill's day (on day 10 to 13, `480`).
+A hand run late in a month then fails on age although the copy is right. Older
+months are never restored by the drill: each was checked by size on every run,
+and is restored by hand when needed.
 
 Both drills of a cluster create the `Cluster` `<cluster>-restore` (it is the
 restore identity), so **their schedules must not overlap**. The derived default

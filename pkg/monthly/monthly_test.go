@@ -197,9 +197,8 @@ func TestRefusesTheSourceAsDestination(t *testing.T) {
 	}
 }
 
-// A server directory that began by recovery on timeline 3 holds that
-// timeline's history file and none of the older ones.
-func TestAnArchiveThatBeganOnALaterTimeline(t *testing.T) {
+// timeline3 is an archive on timeline 3 with no history file at all.
+func timeline3() *memStore {
 	m := &memStore{objects: map[string]string{}}
 	add := func(k, v string) { m.objects[srcDir+k] = v }
 
@@ -207,11 +206,30 @@ func TestAnArchiveThatBeganOnALaterTimeline(t *testing.T) {
 	add("base/20261102T020000/backup.info", info("DONE", "000000030000000000000001", "000000030000000000000001"))
 	add("wals/0000000300000000/000000030000000000000001", "w")
 
-	if _, err := run(t, m, "2026-11"); err == nil || !strings.Contains(err.Error(), "timeline 3 has no history file") {
-		t.Fatalf("without its own history file: %v", err)
+	return m
+}
+
+// A history file is not needed to restore: a backup without one is copied,
+// with a warning, and the source's is copied when it is there.
+func TestABackupWithoutItsHistoryFileIsCopied(t *testing.T) {
+	m := timeline3()
+
+	var logged []string
+
+	o := options("2026-11")
+	o.Logf = func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) }
+
+	res, err := Run(context.Background(), m, o, time.Date(2026, 11, 3, 6, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	add("wals/00000003.history.gz", "history")
+	if len(res.Manifest.Objects) != 3 || len(logged) != 1 || !strings.Contains(logged[0], "timeline 3 has no history file") {
+		t.Fatalf("objects %+v, logged %v", res.Manifest.Objects, logged)
+	}
+
+	m = timeline3()
+	m.objects[srcDir+"wals/00000003.history.gz"] = "history"
 
 	if _, err := run(t, m, "2026-11"); err != nil {
 		t.Fatal(err)
@@ -219,6 +237,71 @@ func TestAnArchiveThatBeganOnALaterTimeline(t *testing.T) {
 
 	if want := "ns/pg/pg-g1/wals/00000003.history.gz"; !slices.Contains(m.copies, want) {
 		t.Fatalf("copied %v", m.copies)
+	}
+}
+
+// The destination's history file from an earlier month is named again, and its
+// later expiry does not damage the month.
+func TestAHistoryFileTheDestinationKeeps(t *testing.T) {
+	m := timeline3()
+	kept := "dst/ns/pg/pg-g1/wals/00000003.history.gz"
+	m.objects[kept] = "history"
+
+	res, err := run(t, m, "2026-11")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(res.Manifest.Objects) != 4 {
+		t.Fatalf("objects %+v", res.Manifest.Objects)
+	}
+
+	delete(m.objects, kept)
+
+	if again, err := run(t, m, "2026-11"); err != nil || !again.AlreadyPresent {
+		t.Fatalf("after the history file expired: %+v %v", again, err)
+	}
+}
+
+// A month that was never copied keeps failing the run after the source has
+// dropped it, until it is accepted; the other months go on being copied.
+func TestAMissedMonthStaysFailingUntilAccepted(t *testing.T) {
+	m := archive()
+	// October has a backup that never completed.
+	m.objects[srcDir+"base/20261005T020000/data.tar"] = "partial"
+	now := time.Date(2026, 11, 4, 6, 0, 0, 0, time.UTC)
+
+	_, err := RunDue(context.Background(), m, options(""), now)
+	if err == nil || !strings.Contains(err.Error(), "month 2026-10") {
+		t.Fatalf("err = %v", err)
+	}
+
+	// The source's retention drops October.
+	delete(m.objects, srcDir+"base/20261005T020000/data.tar")
+
+	res, err := RunDue(context.Background(), m, options(""), now)
+	if err == nil || !strings.Contains(err.Error(), "month 2026-10") ||
+		!strings.Contains(err.Error(), "--accept-missing=2026-10") || len(res) != 1 {
+		t.Fatalf("after the source dropped it: %v, results %+v", err, res)
+	}
+
+	o := options("")
+	o.Accepted = []string{"2026-10"}
+
+	if _, err := RunDue(context.Background(), m, o, now); err != nil {
+		t.Fatalf("accepted: %v", err)
+	}
+}
+
+// A gap between two copied months is a failure even without a marker.
+func TestAGapBetweenCopiedMonthsFails(t *testing.T) {
+	m := archive()
+	m.objects["dst/ns/pg/pg-g1/monthly/2026-09.json"] = `{"month":"2026-09","objects":[{"key":"ns/x","size":1}]}`
+	m.objects["dst/ns/x"] = "x"
+
+	_, err := RunDue(context.Background(), m, options(""), time.Date(2026, 11, 4, 6, 0, 0, 0, time.UTC))
+	if err == nil || !strings.Contains(err.Error(), "month 2026-10") || strings.Contains(err.Error(), "month 2026-09") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

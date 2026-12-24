@@ -169,6 +169,7 @@ second bucket; see [monthly-copy.md](monthly-copy.md). Nothing renders until
 | `copies[].source.serverName`, or `.project` + `.generation` | string | required | The barman server name. |
 | `copies[].destination.bucket` | string | required | The long-kept bucket. |
 | `copies[].destination.prefix` | string | the source's | Must be the prefix the role may write. |
+| `copies[].acceptedMissing` | list of `YYYY-MM` | `[]` | Months whose copy is lost for good: they no longer fail the Job. |
 | `resources`, `nodeSelector`, `tolerations`, `podLabels`, `podAnnotations` | | `10m`/`64Mi`, limit `256Mi`; empty | The pods. |
 | `successfulJobsHistoryLimit`, `failedJobsHistoryLimit` | int | `1`, `3` | |
 | `alerts.enabled`, `.kind`, `.maxAgeSeconds`, `.severity`, `.ruleLabels` | | `false`, `PrometheusRule`, `259200`, `warning`, `{}` | `CnpgMonthlyCopyMissing`. |

@@ -40,25 +40,7 @@ func (s *suite) restoreDrill(t *testing.T) {
 	k, err := drill.NewKubeClient(s.kubeconfig, "")
 	require.NoError(t, err)
 
-	port := freePort(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		// The Service has no endpoint until the drill's instance is up; keep
-		// trying until the drill is over.
-		for ctx.Err() == nil {
-			cmd := exec.CommandContext(ctx, "kubectl", "port-forward", "-n", backupNS, "svc/pgb-restore-rw", strconv.Itoa(port)+":5432")
-			cmd.Env = s.env
-			_ = cmd.Run()
-			select {
-			case <-ctx.Done():
-			case <-time.After(2 * time.Second):
-			}
-		}
-	}()
+	port, stop := s.forward(t, "svc/pgb-restore-rw")
 
 	var progress bytes.Buffer
 	rep, err := drill.Run(context.Background(), drill.Deps{Kube: k, Out: &progress}, drill.Options{
@@ -74,8 +56,7 @@ func (s *suite) restoreDrill(t *testing.T) {
 		Timeout:                15 * time.Minute,
 		PollInterval:           5 * time.Second,
 	})
-	cancel()
-	wg.Wait()
+	stop()
 	t.Logf("cnpgctl drill progress:\n%s", progress.String())
 	require.NoError(t, err)
 
@@ -106,6 +87,35 @@ func (s *suite) restoreDrill(t *testing.T) {
 
 	_, err = k.Get(context.Background(), drill.ClusterGVR, backupNS, "pgb-restore")
 	assert.True(t, errors.Is(err, drill.ErrNotFound), "the drill Cluster is gone")
+}
+
+// forward port-forwards a local port to a Service of the backup namespace that
+// may not have an endpoint yet, until stop.
+func (s *suite) forward(t *testing.T, service string) (port int, stop func()) {
+	t.Helper()
+
+	port = freePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for ctx.Err() == nil {
+			cmd := exec.CommandContext(ctx, "kubectl", "port-forward", "-n", backupNS, service, strconv.Itoa(port)+":5432")
+			cmd.Env = s.env
+			_ = cmd.Run()
+			select {
+			case <-ctx.Done():
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}()
+
+	return port, func() {
+		cancel()
+		wg.Wait()
+	}
 }
 
 func freePort(t *testing.T) int {

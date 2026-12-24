@@ -61,7 +61,10 @@ type Options struct {
 	// Month is the calendar month (UTC) whose first restorable completed base
 	// backup is kept, as YYYY-MM. RunDue sets it itself.
 	Month string
-	// Logf receives why a backup was passed over (default: discarded).
+	// Accepted are months (YYYY-MM) whose missing copy no longer fails RunDue.
+	Accepted []string
+	// Logf receives why a backup was passed over, and warnings (default:
+	// discarded).
 	Logf func(format string, args ...any)
 }
 
@@ -99,15 +102,16 @@ func ManifestKey(dst Location, month string) string {
 	return dst.dir() + "monthly/" + month + ".json"
 }
 
-// DueMonths are the months a copy is wanted for: every month from the oldest
-// base backup the source still holds to the current one. A month before that
-// has left the source's retention, or is from before the cluster was born.
-func DueMonths(ctx context.Context, s Store, src Location, now time.Time) ([]string, error) {
-	base := src.dir() + "base/"
+// DueMonths are the months a copy is wanted for: every month up to the current
+// one, from the oldest base backup the source still holds or the first month
+// the destination knows of, whichever is earlier. held is the first month the
+// source still holds: an earlier month can no longer be copied.
+func DueMonths(ctx context.Context, s Store, o Options, now time.Time) (months []string, held string, err error) {
+	base := o.Source.dir() + "base/"
 
-	objects, err := s.List(ctx, src.Bucket, base)
+	objects, err := s.List(ctx, o.Source.Bucket, base)
 	if err != nil {
-		return nil, fmt.Errorf("list base backups: %w", err)
+		return nil, "", fmt.Errorf("list base backups: %w", err)
 	}
 
 	current := time.Date(now.UTC().Year(), now.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
@@ -124,19 +128,30 @@ func DueMonths(ctx context.Context, s Store, src Location, now time.Time) ([]str
 		}
 	}
 
-	var months []string
+	held = oldest.Format("2006-01")
+
+	first, ok, err := firstKnownMonth(ctx, s, o.Destination)
+	if err != nil {
+		return nil, "", err
+	}
+
+	if ok && first.Before(oldest) {
+		oldest = first
+	}
+
 	for m := oldest; !m.After(current); m = m.AddDate(0, 1, 0) {
 		months = append(months, m.Format("2006-01"))
 	}
 
-	return months, nil
+	return months, held, nil
 }
 
 // RunDue runs every one of DueMonths, the oldest first (it expires first). A
-// month that fails does not stop the others; the error joins all failures, so
-// the Job fails while any month still in the source has no copy.
+// month that fails does not stop the others; the error names each, so the Job
+// fails while any month has no copy, also after the source has dropped it. A
+// month in Options.Accepted is still tried but does not fail the run.
 func RunDue(ctx context.Context, s Store, o Options, now time.Time) ([]*Result, error) {
-	months, err := DueMonths(ctx, s, o.Source, now)
+	months, held, err := DueMonths(ctx, s, o, now)
 	if err != nil {
 		return nil, err
 	}
@@ -150,13 +165,27 @@ func RunDue(ctx context.Context, s Store, o Options, now time.Time) ([]*Result, 
 		o.Month = month
 
 		res, err := Run(ctx, s, o, now)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("month %s: %w", month, err))
+		if err == nil {
+			results = append(results, res)
 
 			continue
 		}
 
-		results = append(results, res)
+		if slices.Contains(o.Accepted, month) {
+			o.logf("month %s: accepted as missing: %v", month, err)
+
+			continue
+		}
+
+		if markErr := markMissed(ctx, s, o.Destination, month, err); markErr != nil {
+			errs = append(errs, markErr)
+		}
+
+		if month < held {
+			err = fmt.Errorf("the source no longer holds it, so no copy can be made any more (accept the loss with --accept-missing=%s): %w", month, err)
+		}
+
+		errs = append(errs, fmt.Errorf("month %s: %w", month, err))
 	}
 
 	return results, errors.Join(errs...)
@@ -205,7 +234,27 @@ func Run(ctx context.Context, s Store, o Options, now time.Time) (*Result, error
 		m.Bytes += src.Size
 	}
 
-	if err := verify(ctx, s, o.Destination.Bucket, m.Objects); err != nil {
+	// A history file the source has expired may be in the destination from an
+	// earlier month.
+	for _, tl := range b.lostHistory {
+		name := historyName(o.Destination, tl)
+
+		kept, err := s.List(ctx, o.Destination.Bucket, name)
+		if err != nil {
+			return nil, fmt.Errorf("list %s: %w", name, err)
+		}
+
+		m.Objects = append(m.Objects, kept...)
+		for _, k := range kept {
+			m.Bytes += k.Size
+		}
+
+		if len(kept) == 0 && tl == b.timeline {
+			o.logf("warning: timeline %d has no history file in the source or the destination; the copy restores without it", tl)
+		}
+	}
+
+	if err := verify(ctx, s, o.Destination.Bucket, m.Objects, false); err != nil {
 		return nil, fmt.Errorf("verify the copy: %w", err)
 	}
 
@@ -257,7 +306,10 @@ func check(ctx context.Context, s Store, dst Location, month string) (*Manifest,
 		return nil, fmt.Errorf("manifest of %s is empty or names another month (%q)", month, m.Month)
 	}
 
-	if err := verify(ctx, s, dst.Bucket, m.Objects); err != nil {
+	// A history file is shared by every month of its timeline and written
+	// once, so it expires before the later months that name it; a restore
+	// does not need it.
+	if err := verify(ctx, s, dst.Bucket, m.Objects, true); err != nil {
 		// Not ErrNotFound: the caller must not copy over a damaged month
 		// silently.
 		return nil, fmt.Errorf("damaged copy: %v", err)
@@ -266,9 +318,13 @@ func check(ctx context.Context, s Store, dst Location, month string) (*Manifest,
 	return &m, nil
 }
 
-func verify(ctx context.Context, s Store, bucket string, objects []Object) error {
+func verify(ctx context.Context, s Store, bucket string, objects []Object, historyMayBeGone bool) error {
 	for _, o := range objects {
 		size, err := s.Head(ctx, bucket, o.Key)
+		if errors.Is(err, ErrNotFound) && historyMayBeGone && strings.Contains(path.Base(o.Key), ".history") {
+			continue
+		}
+
 		if err != nil {
 			return fmt.Errorf("%s: %w", o.Key, err)
 		}
@@ -288,6 +344,8 @@ type backup struct {
 	timeline uint32
 	segSize  uint64
 	files    []Object
+	// lostHistory are the timelines whose history file the source lacks.
+	lostHistory []uint32
 }
 
 // selectBackup returns the earliest completed base backup whose id (barman's
@@ -412,7 +470,9 @@ func backupObjects(ctx context.Context, s Store, src Location, b *backup) ([]Obj
 		return nil, fmt.Errorf("WAL: %w", err)
 	}
 
-	history, err := historyObjects(ctx, s, src, b.timeline)
+	history, lost, err := historyObjects(ctx, s, src, b.timeline)
+	b.lostHistory = lost
+
 	if err != nil {
 		return nil, fmt.Errorf("timeline history: %w", err)
 	}
@@ -532,27 +592,36 @@ func walObjects(ctx context.Context, s Store, src Location, b *backup) ([]Object
 	return out, nil
 }
 
-// historyObjects are the history files recovery reads to follow the backup's
-// timeline. That timeline's own file names all of its ancestors and is
-// required; older files are copied when the archive holds them, and a server
-// directory that began by recovery on a later timeline holds none of them.
-func historyObjects(ctx context.Context, s Store, src Location, timeline uint32) ([]Object, error) {
-	var out []Object
+func historyName(l Location, timeline uint32) string {
+	return fmt.Sprintf("%swals/%08X.history", l.dir(), timeline)
+}
+
+// historyObjects are the timeline history files the source holds up to the
+// backup's timeline, and the timelines it holds none of. None is required: a
+// backup starts in a segment of its own timeline, and PostgreSQL recovers it
+// without a history file (conformance, TestBackupAndRestore). A server
+// directory that began by recovery never held the older ones, and an
+// archive's lifecycle expires a history file like any other object.
+func historyObjects(ctx context.Context, s Store, src Location, timeline uint32) ([]Object, []uint32, error) {
+	var (
+		out  []Object
+		lost []uint32
+	)
 
 	for tl := uint32(2); tl <= timeline; tl++ {
-		name := fmt.Sprintf("%swals/%08X.history", src.dir(), tl)
+		name := historyName(src, tl)
 
 		objects, err := s.List(ctx, src.Bucket, name)
 		if err != nil {
-			return nil, fmt.Errorf("list %s: %w", name, err)
+			return nil, nil, fmt.Errorf("list %s: %w", name, err)
 		}
 
-		if len(objects) == 0 && tl == timeline {
-			return nil, fmt.Errorf("%w: timeline %d has no history file", errNotRestorable, tl)
+		if len(objects) == 0 {
+			lost = append(lost, tl)
 		}
 
 		out = append(out, objects...)
 	}
 
-	return out, nil
+	return out, lost, nil
 }

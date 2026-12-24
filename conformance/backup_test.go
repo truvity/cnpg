@@ -158,4 +158,7 @@ bootstrap:
 
 	// Assertion 9: a restore drill of the same archive (drill_test.go).
 	s.restoreDrill(t)
+
+	// An archive on a later timeline with no history file (history_test.go).
+	s.drillWithoutHistory(t, restore, endpoint, sql)
 }

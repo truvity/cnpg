@@ -71,6 +71,9 @@ spec:
                 - --server-name={{ $e.serverName }}
                 - --destination={{ $e.destinationURL }}
                 - --region={{ $e.region }}
+                {{- range $m := $e.acceptedMissing }}
+                - --accept-missing={{ $m }}
+                {{- end }}
               resources:
                 {{- toYaml $.Values.resources | nindent 16 }}
               securityContext:
