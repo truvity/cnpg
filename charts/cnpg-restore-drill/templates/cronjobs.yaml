@@ -29,6 +29,9 @@ after a SIGTERM. */}}
 {{- range $k := keys ($i.podAnnotations | default dict) | sortAlpha }}{{ $args = append $args (printf "--pod-annotation=%s=%s" $k (get $i.podAnnotations $k)) }}{{ end }}
 {{- range $k := keys ($e.sidecarEnv | default dict) | sortAlpha }}{{ $args = append $args (printf "--sidecar-env=%s=%s" $k (get $e.sidecarEnv $k)) }}{{ end }}
 {{- range $c.databases }}{{ $args = append $args (printf "--database=%s" .) }}{{ end }}
+{{- /* A drill with a jobName of its own restores an older archive: a database
+created since is not missing from it. */}}
+{{- if and (ne $e.jobName $e.drillName) (not $c.databases) }}{{ $args = append $args "--databases-from-restore" }}{{ end }}
 {{- range $k := keys ($c.minRows | default dict) | sortAlpha }}{{ $args = append $args (printf "--min-rows=%s=%d" $k (int (get $c.minRows $k))) }}{{ end }}
 {{- if ne $e.jobName $e.drillName }}{{ $args = append $args (printf "--result-name=%s" $e.jobName) }}{{ end }}
 {{- $args = append $args (printf "--count=%s" ($c.count | default "exact")) }}

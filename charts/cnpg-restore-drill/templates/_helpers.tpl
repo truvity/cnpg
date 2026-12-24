@@ -41,7 +41,11 @@ stable. */}}
 {{- $_ := set $e "drillName" ($e.drillName | default (printf "%s-restore" $e.cluster)) }}
 {{- $_ := set $e "jobName" ($e.jobName | default $e.drillName) }}
 {{- if not $e.schedule }}
-{{- $h := adler32sum (printf "%s/%s" $e.namespace $e.cluster) | atoi }}
+{{- /* A second drill of the source (a jobName of its own) shares the drill
+Cluster's name with the first, so it takes another time of its own. */}}
+{{- $key := printf "%s/%s" $e.namespace $e.cluster }}
+{{- if ne $e.jobName $e.drillName }}{{ $key = printf "%s/%s" $key $e.jobName }}{{ end }}
+{{- $h := adler32sum $key | atoi }}
 {{- $_ := set $e "schedule" (printf "%d %d %d * *" (mod (div $h 560) 60) (add 4 (mod (div $h 28) 20)) (add1 (mod $h 28))) }}
 {{- end }}
 {{- $a := $e.archive | default dict }}

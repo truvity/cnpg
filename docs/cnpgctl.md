@@ -148,7 +148,7 @@ most one key per sub-directory, so `s3:ListBucket` on the bucket is all it
 needs. `--region` defaults to the SDK's own (`AWS_REGION`) and is required when there is none;
 `--endpoint` addresses an S3-compatible store path-style.
 
-The chart runs it as a hook `Job` under the cluster's read-only restore
+The chart runs it as a hook `Job` under the cluster's restore
 ServiceAccount (`<cluster>-restore`, [backup-access.md](backup-access.md)),
 the identity the restore drill below runs as too, so both run in the one
 `restore.namespace` ([restore-drill.md](restore-drill.md#identity)).
@@ -250,7 +250,7 @@ cnpgctl drill --namespace shop --cluster shop-pg --drill-namespace cnpg-drills [
 
 The explicitly mutating command: a restore drill of the source cluster's
 archive. It creates a one-instance `Cluster` named `<cluster>-restore` (the
-read-only restore ServiceAccount's name) that recovers the whole archive, base
+restore ServiceAccount's name) that recovers the whole archive, base
 backup and every WAL segment, with no recovery target; waits until it is
 promoted and healthy; checks it; deletes it with its `ObjectStore`, pods and
 volume claims; and writes the result to the `ConfigMap`
@@ -317,12 +317,20 @@ In Go: `drill.Run(ctx, drill.Deps{Kube: …}, drill.Options{…})`, with
 
 ## monthly-copy
 
-Copies the month's first completed base backup of a barman-cloud archive, with
-the WAL that makes it consistent, into a second archive, and checks a copy that
-is already there. Flags: `--source`, `--destination`, `--server-name`,
-`--region`, `--month` (default: the current UTC month), `--endpoint-url`. It
-writes only to the destination and deletes nothing. See
-[monthly-copy.md](monthly-copy.md).
+Copies a month's first restorable completed base backup of a barman-cloud
+archive, with the WAL that makes it consistent, into a second archive, and checks
+a copy that is already there. Without `--month` it does so for every month from
+the source's oldest base backup to the current one, and fails while any of them
+has no copy. Flags: `--source`, `--destination`, `--server-name`, `--region`,
+`--month`, `--endpoint-url`. It writes only to the destination and deletes
+nothing. To backfill one month that the source still holds:
+
+```sh
+cnpgctl monthly-copy --source=s3://<bucket>/<prefix> --server-name=<name> \
+  --destination=s3://<bucket>/<prefix> --region=<region> --month=2026-11
+```
+
+See [monthly-copy.md](monthly-copy.md).
 
 ## drill-metrics
 

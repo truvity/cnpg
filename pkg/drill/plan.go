@@ -292,6 +292,10 @@ func (p *Plan) databases(ctx context.Context, k Kube, src *unstructured.Unstruct
 		p.Databases, p.DatabasesSource = dedupe(o.Databases), "given"
 		return nil
 	}
+	if o.DatabasesFromRestore {
+		p.DatabasesSource = "restored"
+		return nil
+	}
 	var names []string
 	objs, err := k.List(ctx, DatabaseGVR, o.Namespace)
 	if err != nil {

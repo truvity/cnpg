@@ -57,7 +57,9 @@ naming the drill `Cluster` after the restore ServiceAccount.**
 `cnpg-backup-access` binds the role `<rolePrefix>-<cluster>-restore` (only
 `s3:GetObject` under the cluster's prefix and `s3:ListBucket`; no put, no
 delete) to the ServiceAccount `<cluster>-restore` in `restore.namespace`
-through an EKS Pod Identity association. The drill `Cluster` is called
+through an EKS Pod Identity association. (With `restore.monthlyCopy` the role is
+not read-only any more: it may also put objects under one prefix of the second,
+monthly bucket, never in the archive; see [monthly-copy.md](monthly-copy.md).) The drill `Cluster` is called
 `<cluster>-restore` and created in that namespace, so every pod that touches
 the archive runs as that ServiceAccount.
 

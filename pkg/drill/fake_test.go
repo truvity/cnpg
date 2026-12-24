@@ -93,7 +93,7 @@ func (f *fakeKube) Create(_ context.Context, gvr schema.GroupVersionResource, ob
 	defer f.mu.Unlock()
 	k := key(gvr, obj.GetNamespace(), obj.GetName())
 	if _, ok := f.objs[k]; ok {
-		return fmt.Errorf("%s already exists", k)
+		return fmt.Errorf("%w: %s", ErrAlreadyExists, k)
 	}
 	c := obj.DeepCopy()
 	c.SetCreationTimestamp(metav1.NewTime(time.Now()))

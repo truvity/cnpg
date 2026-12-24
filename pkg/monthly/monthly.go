@@ -58,10 +58,22 @@ func (l Location) dir() string { return path.Join(l.Path, l.ServerName) + "/" }
 type Options struct {
 	Source      Location
 	Destination Location
-	// Month is the calendar month (UTC) whose first completed base backup is
-	// kept, as YYYY-MM.
+	// Month is the calendar month (UTC) whose first restorable completed base
+	// backup is kept, as YYYY-MM. RunDue sets it itself.
 	Month string
+	// Logf receives why a backup was passed over (default: discarded).
+	Logf func(format string, args ...any)
 }
+
+func (o Options) logf(format string, args ...any) {
+	if o.Logf != nil {
+		o.Logf(format, args...)
+	}
+}
+
+// errNotRestorable marks a completed backup whose copy would not restore. The
+// month's next completed backup is tried instead.
+var errNotRestorable = errors.New("not restorable")
 
 // Manifest is what a finished copy records, at
 // <server>/monthly/<YYYY-MM>.json of the destination.
@@ -87,9 +99,73 @@ func ManifestKey(dst Location, month string) string {
 	return dst.dir() + "monthly/" + month + ".json"
 }
 
+// DueMonths are the months a copy is wanted for: every month from the oldest
+// base backup the source still holds to the current one. A month before that
+// has left the source's retention, or is from before the cluster was born.
+func DueMonths(ctx context.Context, s Store, src Location, now time.Time) ([]string, error) {
+	base := src.dir() + "base/"
+
+	objects, err := s.List(ctx, src.Bucket, base)
+	if err != nil {
+		return nil, fmt.Errorf("list base backups: %w", err)
+	}
+
+	current := time.Date(now.UTC().Year(), now.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
+	oldest := current
+
+	for _, o := range objects {
+		rel := strings.TrimPrefix(o.Key, base)
+		if len(rel) < 6 {
+			continue
+		}
+
+		if m, err := time.Parse("200601", rel[:6]); err == nil && m.Before(oldest) {
+			oldest = m
+		}
+	}
+
+	var months []string
+	for m := oldest; !m.After(current); m = m.AddDate(0, 1, 0) {
+		months = append(months, m.Format("2006-01"))
+	}
+
+	return months, nil
+}
+
+// RunDue runs every one of DueMonths, the oldest first (it expires first). A
+// month that fails does not stop the others; the error joins all failures, so
+// the Job fails while any month still in the source has no copy.
+func RunDue(ctx context.Context, s Store, o Options, now time.Time) ([]*Result, error) {
+	months, err := DueMonths(ctx, s, o.Source, now)
+	if err != nil {
+		return nil, err
+	}
+
+	var (
+		results []*Result
+		errs    []error
+	)
+
+	for _, month := range months {
+		o.Month = month
+
+		res, err := Run(ctx, s, o, now)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("month %s: %w", month, err))
+
+			continue
+		}
+
+		results = append(results, res)
+	}
+
+	return results, errors.Join(errs...)
+}
+
 // Run makes sure the destination holds the month's copy: it checks the one that
-// is there, or makes it. It fails when the source has no completed base backup
-// of the month, or when a WAL segment the backup needs is missing.
+// is there, or makes it, going on from whatever an interrupted run left there.
+// It fails when the source has no completed base backup of the month that can
+// be restored.
 func Run(ctx context.Context, s Store, o Options, now time.Time) (*Result, error) {
 	if _, err := time.Parse("2006-01", o.Month); err != nil {
 		return nil, fmt.Errorf("month %q: want YYYY-MM", o.Month)
@@ -110,43 +186,10 @@ func Run(ctx context.Context, s Store, o Options, now time.Time) (*Result, error
 		return nil, fmt.Errorf("check the copy of %s: %w", o.Month, err)
 	}
 
-	b, err := selectBackup(ctx, s, o.Source, o.Month)
+	b, objects, err := selectBackup(ctx, s, o)
 	if err != nil {
 		return nil, err
 	}
-
-	wal, err := walObjects(ctx, s, o.Source, b)
-	if err != nil {
-		return nil, fmt.Errorf("WAL of backup %s: %w", b.id, err)
-	}
-
-	history, err := historyObjects(ctx, s, o.Source, b.timeline)
-	if err != nil {
-		return nil, fmt.Errorf("timeline history of backup %s: %w", b.id, err)
-	}
-
-	// The WAL first and backup.info last: barman lists a backup by its
-	// backup.info, so a copy that stops half way is never seen as a backup.
-	info := o.Source.dir() + "base/" + b.id + "/backup.info"
-	objects := slices.Concat(wal, history)
-
-	var infoObject *Object
-
-	for i := range b.files {
-		if b.files[i].Key == info {
-			infoObject = &b.files[i]
-
-			continue
-		}
-
-		objects = append(objects, b.files[i])
-	}
-
-	if infoObject == nil {
-		return nil, fmt.Errorf("backup %s: no backup.info", b.id)
-	}
-
-	objects = append(objects, *infoObject)
 
 	m := Manifest{Month: o.Month, BackupID: b.id, BeginWAL: b.beginWAL, EndWAL: b.endWAL, CopiedAt: now.UTC()}
 
@@ -154,7 +197,7 @@ func Run(ctx context.Context, s Store, o Options, now time.Time) (*Result, error
 		rel := strings.TrimPrefix(src.Key, o.Source.dir())
 		dst := o.Destination.dir() + rel
 
-		if err := s.Copy(ctx, o.Source.Bucket, src.Key, o.Destination.Bucket, dst, src.Size); err != nil {
+		if err := copyOnce(ctx, s, o, src, dst); err != nil {
 			return nil, fmt.Errorf("copy %s: %w", rel, err)
 		}
 
@@ -176,6 +219,24 @@ func Run(ctx context.Context, s Store, o Options, now time.Time) (*Result, error
 	}
 
 	return &Result{Manifest: m}, nil
+}
+
+// copyOnce copies one object unless the destination already holds it with the
+// same size: every write there is a new version kept under its lock for years,
+// and an interrupted run goes on instead of starting over. The size is what is
+// compared, because a server-side copy of an encrypted or multipart object does
+// not keep the ETag. An archive never rewrites a finished object.
+func copyOnce(ctx context.Context, s Store, o Options, src Object, dst string) error {
+	size, err := s.Head(ctx, o.Destination.Bucket, dst)
+
+	switch {
+	case err == nil && size == src.Size:
+		return nil
+	case err != nil && !errors.Is(err, ErrNotFound):
+		return fmt.Errorf("look at the destination: %w", err)
+	}
+
+	return s.Copy(ctx, o.Source.Bucket, src.Key, o.Destination.Bucket, dst, src.Size)
 }
 
 // check reads a month's manifest and proves every object it names is there with
@@ -230,22 +291,26 @@ type backup struct {
 }
 
 // selectBackup returns the earliest completed base backup whose id (barman's
-// YYYYMMDDTHHMMSS start time) lies in the month.
-func selectBackup(ctx context.Context, s Store, src Location, month string) (*backup, error) {
+// YYYYMMDDTHHMMSS start time) lies in the month and whose copy would restore,
+// with the objects to copy in the order to copy them: the WAL first and
+// backup.info last. barman lists a backup by its backup.info, so a copy that
+// stops half way is never seen as a backup.
+func selectBackup(ctx context.Context, s Store, o Options) (*backup, []Object, error) {
+	src := o.Source
 	base := src.dir() + "base/"
-	want := strings.ReplaceAll(month, "-", "")
+	want := strings.ReplaceAll(o.Month, "-", "")
 
 	objects, err := s.List(ctx, src.Bucket, base+want)
 	if err != nil {
-		return nil, fmt.Errorf("list base backups: %w", err)
+		return nil, nil, fmt.Errorf("list base backups: %w", err)
 	}
 
 	byID := map[string][]Object{}
 
-	for _, o := range objects {
-		id, _, ok := strings.Cut(strings.TrimPrefix(o.Key, base), "/")
+	for _, object := range objects {
+		id, _, ok := strings.Cut(strings.TrimPrefix(object.Key, base), "/")
 		if ok {
-			byID[id] = append(byID[id], o)
+			byID[id] = append(byID[id], object)
 		}
 	}
 
@@ -256,6 +321,8 @@ func selectBackup(ctx context.Context, s Store, src Location, month string) (*ba
 
 	slices.Sort(ids)
 
+	var passed []error
+
 	for _, id := range ids {
 		body, err := s.Get(ctx, src.Bucket, base+id+"/backup.info")
 		if errors.Is(err, ErrNotFound) {
@@ -263,7 +330,7 @@ func selectBackup(ctx context.Context, s Store, src Location, month string) (*ba
 		}
 
 		if err != nil {
-			return nil, fmt.Errorf("read backup.info of %s: %w", id, err)
+			return nil, nil, fmt.Errorf("read backup.info of %s: %w", id, err)
 		}
 
 		info := parseInfo(string(body))
@@ -277,25 +344,80 @@ func selectBackup(ctx context.Context, s Store, src Location, month string) (*ba
 			b.segSize = v
 		}
 
-		if len(b.beginWAL) != 24 || len(b.endWAL) != 24 {
-			return nil, fmt.Errorf("backup %s: begin_wal %q and end_wal %q are not WAL segment names", id, b.beginWAL, b.endWAL)
+		list, err := backupObjects(ctx, s, src, b)
+		if errors.Is(err, errNotRestorable) {
+			o.logf("backup %s passed over: %v", id, err)
+			passed = append(passed, fmt.Errorf("backup %s: %w", id, err))
+
+			continue
 		}
 
-		if b.beginWAL[:8] != b.endWAL[:8] {
-			return nil, fmt.Errorf("backup %s spans a timeline switch (%s to %s)", id, b.beginWAL, b.endWAL)
-		}
-
-		tl, err := strconv.ParseUint(b.beginWAL[:8], 16, 32)
 		if err != nil {
-			return nil, fmt.Errorf("backup %s: timeline of %q: %w", id, b.beginWAL, err)
+			return nil, nil, fmt.Errorf("backup %s: %w", id, err)
 		}
 
-		b.timeline = uint32(tl)
-
-		return b, nil
+		return b, list, nil
 	}
 
-	return nil, fmt.Errorf("no completed base backup in %s", month)
+	if len(passed) > 0 {
+		return nil, nil, fmt.Errorf("no completed base backup in %s can be restored: %w", o.Month, errors.Join(passed...))
+	}
+
+	return nil, nil, fmt.Errorf("no completed base backup in %s", o.Month)
+}
+
+// backupObjects lists what a restorable copy of one completed backup holds, in
+// copy order, and sets the backup's timeline.
+func backupObjects(ctx context.Context, s Store, src Location, b *backup) ([]Object, error) {
+	if len(b.beginWAL) != 24 || len(b.endWAL) != 24 {
+		return nil, fmt.Errorf("%w: begin_wal %q and end_wal %q are not WAL segment names", errNotRestorable, b.beginWAL, b.endWAL)
+	}
+
+	if b.beginWAL[:8] != b.endWAL[:8] {
+		return nil, fmt.Errorf("%w: it spans a timeline switch (%s to %s)", errNotRestorable, b.beginWAL, b.endWAL)
+	}
+
+	tl, err := strconv.ParseUint(b.beginWAL[:8], 16, 32)
+	if err != nil {
+		return nil, fmt.Errorf("%w: timeline of %q: %v", errNotRestorable, b.beginWAL, err)
+	}
+
+	b.timeline = uint32(tl)
+	dir := src.dir() + "base/" + b.id + "/"
+
+	var (
+		files []Object
+		info  *Object
+		data  bool
+	)
+
+	for i := range b.files {
+		name := strings.TrimPrefix(b.files[i].Key, dir)
+		if name == "backup.info" {
+			info = &b.files[i]
+
+			continue
+		}
+
+		data = data || strings.HasPrefix(name, "data")
+		files = append(files, b.files[i])
+	}
+
+	if info == nil || !data {
+		return nil, fmt.Errorf("%w: backup.info or the data files are missing", errNotRestorable)
+	}
+
+	wal, err := walObjects(ctx, s, src, b)
+	if err != nil {
+		return nil, fmt.Errorf("WAL: %w", err)
+	}
+
+	history, err := historyObjects(ctx, s, src, b.timeline)
+	if err != nil {
+		return nil, fmt.Errorf("timeline history: %w", err)
+	}
+
+	return append(slices.Concat(wal, history, files), *info), nil
 }
 
 // parseInfo reads barman's key=value backup.info.
@@ -369,7 +491,7 @@ func Segments(begin, end string, segSize uint64) ([]string, error) {
 func walObjects(ctx context.Context, s Store, src Location, b *backup) ([]Object, error) {
 	segments, err := Segments(b.beginWAL, b.endWAL, b.segSize)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", errNotRestorable, err)
 	}
 
 	listed := map[string]map[string]Object{}
@@ -401,7 +523,7 @@ func walObjects(ctx context.Context, s Store, src Location, b *backup) ([]Object
 
 		o, ok := listed[dir][seg]
 		if !ok {
-			return nil, fmt.Errorf("segment %s is not archived: the copy would not be restorable", seg)
+			return nil, fmt.Errorf("%w: segment %s is not archived", errNotRestorable, seg)
 		}
 
 		out = append(out, o)
@@ -410,8 +532,10 @@ func walObjects(ctx context.Context, s Store, src Location, b *backup) ([]Object
 	return out, nil
 }
 
-// historyObjects are the timeline history files up to the backup's timeline,
-// which recovery reads to follow it.
+// historyObjects are the history files recovery reads to follow the backup's
+// timeline. That timeline's own file names all of its ancestors and is
+// required; older files are copied when the archive holds them, and a server
+// directory that began by recovery on a later timeline holds none of them.
 func historyObjects(ctx context.Context, s Store, src Location, timeline uint32) ([]Object, error) {
 	var out []Object
 
@@ -423,8 +547,8 @@ func historyObjects(ctx context.Context, s Store, src Location, timeline uint32)
 			return nil, fmt.Errorf("list %s: %w", name, err)
 		}
 
-		if len(objects) == 0 {
-			return nil, fmt.Errorf("timeline %d has no history file", tl)
+		if len(objects) == 0 && tl == timeline {
+			return nil, fmt.Errorf("%w: timeline %d has no history file", errNotRestorable, tl)
 		}
 
 		out = append(out, objects...)

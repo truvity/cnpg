@@ -7,8 +7,11 @@ copy per database per month** in a second bucket with its own, long retention.
 
 ## What is kept
 
-For each month, the month's **first completed base backup** and exactly the WAL
-from its `begin_wal` to its `end_wal`, plus the timeline history files. Nothing
+For each month, the month's **first completed base backup that can be restored**
+and exactly the WAL from its `begin_wal` to its `end_wal`, plus the timeline
+history files (the backup's own timeline's is required, older ones are copied
+when the archive holds them). A completed backup with a missing segment or data
+file is passed over for the month's next one, and the log says why. Nothing
 else: there is **no point-in-time restore** in the long-kept copies. The copy is
 a barman-cloud archive of its own, so restoring it needs nothing from the source.
 
@@ -32,19 +35,41 @@ that major version, or a restore followed by an upgrade.
 
 - `cnpgctl monthly-copy --source=s3://<bucket>/<prefix> --server-name=<name>
   --destination=s3://<bucket>/<prefix> --region=<region> [--month=YYYY-MM]`.
-- Chart `cnpg-monthly-copy`: one CronJob per source cluster, daily. A run that
-  finds the month's manifest only checks that every object is still there with
-  its size; otherwise it makes the copy. A missed or failed day is retried the
-  next.
+- Chart `cnpg-monthly-copy`: one CronJob per source cluster, daily. A run goes
+  over every month from the source's oldest base backup to the current one. A
+  month with a manifest is only checked: every object still there with its size.
+  A month without one is copied. It fails while any of them has no copy, so a
+  month missed earlier is made up as long as the source holds it. A month from
+  before the cluster's first backup is not expected.
 - Chart `cnpg-backup-access`, `restore.monthlyCopy`: the cluster's **restore**
-  role may also write and read back one prefix of the second bucket. No delete
-  and no retention-bypass right, and no new role.
+  role may also write and read back one prefix of the second bucket, so it is no
+  longer a read-only role. No delete and no retention-bypass right, and no new
+  role.
 
 The order of the copy is WAL, history, data files, `backup.info` last. barman
 lists a backup by its `backup.info`, so a copy that stops half way is never seen
-as a backup. After the copy every object is read back by `HEAD`, then the
-manifest `<server>/monthly/<YYYY-MM>.json` is written. A month whose manifest
-names a missing or resized object fails the run rather than being copied over.
+as a backup. An object the destination already holds with the same size is not
+written again (every write is a new version kept under the lock), so a run that
+was stopped, by the Job's deadline for one, goes on where it left off. After the
+copy every object's **size is verified** by `HEAD` (not a checksum: a
+server-side copy does not keep the ETag), then the manifest
+`<server>/monthly/<YYYY-MM>.json` is written. A month whose manifest names a
+missing or resized object fails the run rather than being copied over.
+
+To backfill one month the source still holds, run `cnpgctl monthly-copy` with
+`--month=YYYY-MM`.
+
+## Identity and prefixes
+
+The CronJob runs as the restore ServiceAccount, `<cluster>-restore`, in the
+release namespace. It must exist on its own: set `restore.createServiceAccount:
+true` in `cnpg-backup-access` (otherwise it exists only while a `Cluster` of that
+name, such as a drill, does).
+
+`source.prefix` defaults to `<release namespace>/<cluster>/`. When
+`restore.namespace` is not the cluster's namespace, the archive is still under
+`<cluster namespace>/<cluster>/`: set `source.prefix` to that, and leave
+`destination.prefix` to follow it.
 
 ## The bucket
 
@@ -61,7 +86,7 @@ The chart does not create it. It needs:
 
 ## Alert
 
-A run succeeds only while the current month's copy is complete. With
+A run succeeds only while every month the source still holds has a complete copy. With
 `alerts.enabled`, the chart renders `CnpgMonthlyCopyMissing`: no successful run
 for `maxAgeSeconds` (three days), or no CronJob at all.
 
@@ -91,3 +116,13 @@ drills:
 ```
 
 Run it as a release of its own and watch the CronJob's last success.
+
+Without `checks.databases` this drill expects whatever the restore holds, so a
+database created after the copy was taken does not fail it (and a database lost
+before the copy does not either; list `checks.databases` to assert some).
+
+Both drills of a cluster create the `Cluster` `<cluster>-restore` (it is the
+restore identity), so **their schedules must not overlap**. The derived default
+times differ by `jobName`; check them, and leave more than the drill's timeout
+between them. A run that finds another's objects ends as "already running",
+and each run deletes only what it created.

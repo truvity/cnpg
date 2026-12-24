@@ -15,8 +15,10 @@ import (
 	"github.com/truvity/cnpg/v2/pkg/monthly"
 )
 
-// runMonthlyCopy makes sure the destination archive holds one base backup of
-// the month with its WAL. It fails, so that its Job fails, while it does not.
+// runMonthlyCopy makes sure the destination archive holds one base backup with
+// its WAL for --month, or, without it, for every month from the source's oldest
+// base backup to the current one. It fails, so that its Job fails, while any of
+// them is missing.
 func runMonthlyCopy(ctx context.Context, args []string, stdout, stderr io.Writer, store monthly.Store) error {
 	fs := flag.NewFlagSet("monthly-copy", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -24,7 +26,7 @@ func runMonthlyCopy(ctx context.Context, args []string, stdout, stderr io.Writer
 		source      = fs.String("source", "", "s3://<bucket>/<path> of the source archive (required)")
 		destination = fs.String("destination", "", "s3://<bucket>/<path> of the long-kept archive (required)")
 		serverName  = fs.String("server-name", "", "barman server name, generation suffix included (required)")
-		month       = fs.String("month", "", "month to keep, YYYY-MM (default: the current one, UTC)")
+		month       = fs.String("month", "", "only this month, YYYY-MM (default: every month since the source's oldest base backup)")
 		region      = fs.String("region", "", "region of the buckets (default: AWS_REGION)")
 		endpoint    = fs.String("endpoint-url", "", "S3 endpoint URL (default: AWS)")
 	)
@@ -38,10 +40,9 @@ func runMonthlyCopy(ctx context.Context, args []string, stdout, stderr io.Writer
 		return errors.New("--source, --destination and --server-name are required")
 	}
 	now := time.Now().UTC()
-	o := monthly.Options{Month: *month}
-	if o.Month == "" {
-		o.Month = now.Format("2006-01")
-	}
+	o := monthly.Options{Month: *month, Logf: func(format string, args ...any) {
+		_, _ = fmt.Fprintf(stderr, format+"\n", args...)
+	}}
 	for _, l := range []struct {
 		url string
 		to  *monthly.Location
@@ -59,15 +60,29 @@ func runMonthlyCopy(ctx context.Context, args []string, stdout, stderr io.Writer
 		}
 		store = s
 	}
-	res, err := monthly.Run(ctx, store, o, now)
+	var results []*monthly.Result
+	var err error
+	if o.Month == "" {
+		results, err = monthly.RunDue(ctx, store, o, now)
+	} else {
+		var res *monthly.Result
+		if res, err = monthly.Run(ctx, store, o, now); err == nil {
+			results = append(results, res)
+		} else {
+			err = fmt.Errorf("month %s: %w", o.Month, err)
+		}
+	}
+	for _, res := range results {
+		state := "copied"
+		if res.AlreadyPresent {
+			state = "already present and complete"
+		}
+		m := res.Manifest
+		_, _ = fmt.Fprintf(stdout, "monthly copy of %s %s: backup %s, WAL %s to %s, %d objects, %d bytes\n",
+			m.Month, state, m.BackupID, m.BeginWAL, m.EndWAL, len(m.Objects), m.Bytes)
+	}
 	if err != nil {
-		return fmt.Errorf("monthly copy of %s: %w", o.Month, err)
+		return fmt.Errorf("monthly copy: %w", err)
 	}
-	state := "copied"
-	if res.AlreadyPresent {
-		state = "already present and complete"
-	}
-	_, _ = fmt.Fprintf(stdout, "monthly copy of %s %s: backup %s, WAL %s to %s, %d objects, %d bytes\n",
-		o.Month, state, res.Manifest.BackupID, res.Manifest.BeginWAL, res.Manifest.EndWAL, len(res.Manifest.Objects), res.Manifest.Bytes)
 	return nil
 }

@@ -29,6 +29,6 @@ spec:
             {{- end }}
           annotations:
             summary: {{ printf "No monthly copy of %s/%s" $.Release.Namespace $e.cluster | quote }}
-            description: {{ printf "The monthly copy CronJob %s/%s has not succeeded for %d seconds, or does not exist: the current month may have no long-kept copy. Read the log of its newest Job." $.Release.Namespace $e.jobName (int $.Values.alerts.maxAgeSeconds) | quote }}
+            description: {{ printf "The monthly copy CronJob %s/%s has not succeeded for %d seconds, or does not exist: a month the source still holds may have no long-kept copy. Read the log of its newest Job." $.Release.Namespace $e.jobName (int $.Values.alerts.maxAgeSeconds) | quote }}
         {{- end }}
 {{- end }}

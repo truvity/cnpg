@@ -200,6 +200,7 @@ spec:
                 - --storage-class=example-delete
                 - --destination-path=s3://example-shop-monthly/shop/shop-pg
                 - --server-name=shop-pg-g1
+                - --databases-from-restore
                 - --result-name=shop-pg-monthly-restore
                 - --count=exact
                 - --max-recovery-point-age=1080h

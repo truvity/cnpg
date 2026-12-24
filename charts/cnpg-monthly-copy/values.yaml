@@ -1,6 +1,7 @@
-# One CronJob per source cluster, in the release namespace: it copies, once a
-# month, the first completed base backup of that month and exactly the WAL that
-# makes it consistent into a second barman archive (docs/monthly-copy.md).
+# One CronJob per source cluster, in the release namespace: for every month the
+# source still holds, it copies the first restorable completed base backup and
+# exactly the WAL that makes it consistent into a second barman archive, once
+# (docs/monthly-copy.md).
 # Nothing here names an estate: with no copies the chart renders nothing.
 
 # The cnpgctl image (truvity/cnpg's release). The tag defaults to the chart's
@@ -14,8 +15,8 @@ imagePullSecrets: []
 
 # Applied under every copies[] entry; a non-empty value of the entry wins.
 defaults:
-  # Daily: the run that finds the month's copy complete only checks it, so a
-  # missed or failed day is retried the next. Choose a time after the base
+  # Daily: the run that finds a month's copy complete only checks it, and an
+  # interrupted one goes on where it stopped. Choose a time after the base
   # backups.
   schedule: "0 6 * * *"
   # REQUIRED (here or per copy): the region of the buckets.
@@ -30,10 +31,13 @@ defaults:
 #    serviceAccount: ""         # default <cluster>-restore: the restore
 #                               # ServiceAccount of cnpg-backup-access, in the
 #                               # release namespace; its role must read the
-#                               # source and write the destination
+#                               # source and write the destination. It must
+#                               # exist (restore.createServiceAccount: true)
 #    source:
 #      bucket: ""               # REQUIRED
-#      prefix: ""               # default <release namespace>/<cluster>/
+#      prefix: ""               # default <release namespace>/<cluster>/: SET IT
+#                               # to <cluster namespace>/<cluster>/ when the
+#                               # restore namespace is not the cluster's
 #      serverName: ""           # or project + generation: <project>-pg-<generation>
 #      project: ""
 #      generation: ""

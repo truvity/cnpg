@@ -169,7 +169,7 @@ spec:
             team: platform
           annotations:
             summary: "No monthly copy of shop/primary-pg"
-            description: "The monthly copy CronJob shop/primary-pg-monthly-copy has not succeeded for 259200 seconds, or does not exist: the current month may have no long-kept copy. Read the log of its newest Job."
+            description: "The monthly copy CronJob shop/primary-pg-monthly-copy has not succeeded for 259200 seconds, or does not exist: a month the source still holds may have no long-kept copy. Read the log of its newest Job."
         - alert: CnpgMonthlyCopyMissing
           expr: "time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace=\"shop\",cronjob=\"billing-pg-monthly-copy\"} or kube_cronjob_created{namespace=\"shop\",cronjob=\"billing-pg-monthly-copy\"}) > 259200 or absent(kube_cronjob_created{namespace=\"shop\",cronjob=\"billing-pg-monthly-copy\"})"
           for: 1h
@@ -179,4 +179,4 @@ spec:
             team: platform
           annotations:
             summary: "No monthly copy of shop/billing-pg"
-            description: "The monthly copy CronJob shop/billing-pg-monthly-copy has not succeeded for 259200 seconds, or does not exist: the current month may have no long-kept copy. Read the log of its newest Job."
+            description: "The monthly copy CronJob shop/billing-pg-monthly-copy has not succeeded for 259200 seconds, or does not exist: a month the source still holds may have no long-kept copy. Read the log of its newest Job."

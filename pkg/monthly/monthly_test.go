@@ -6,6 +6,7 @@ package monthly
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -193,6 +194,98 @@ func TestRefusesTheSourceAsDestination(t *testing.T) {
 
 	if _, err := Run(context.Background(), archive(), o, time.Now()); err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+// A server directory that began by recovery on timeline 3 holds that
+// timeline's history file and none of the older ones.
+func TestAnArchiveThatBeganOnALaterTimeline(t *testing.T) {
+	m := &memStore{objects: map[string]string{}}
+	add := func(k, v string) { m.objects[srcDir+k] = v }
+
+	add("base/20261102T020000/data.tar", "data")
+	add("base/20261102T020000/backup.info", info("DONE", "000000030000000000000001", "000000030000000000000001"))
+	add("wals/0000000300000000/000000030000000000000001", "w")
+
+	if _, err := run(t, m, "2026-11"); err == nil || !strings.Contains(err.Error(), "timeline 3 has no history file") {
+		t.Fatalf("without its own history file: %v", err)
+	}
+
+	add("wals/00000003.history.gz", "history")
+
+	if _, err := run(t, m, "2026-11"); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "ns/pg/pg-g1/wals/00000003.history.gz"; !slices.Contains(m.copies, want) {
+		t.Fatalf("copied %v", m.copies)
+	}
+}
+
+func TestAResumedRunCopiesOnlyWhatIsNotThere(t *testing.T) {
+	m := archive()
+	m.failOn = "data.tar"
+
+	if _, err := run(t, m, "2026-11"); err == nil {
+		t.Fatal("want an error")
+	}
+
+	m.failOn, m.copies = "", nil
+
+	res, err := run(t, m, "2026-11")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"ns/pg/pg-g1/base/20261102T020000/data.tar",
+		"ns/pg/pg-g1/base/20261102T020000/backup.info",
+	}
+	if !slices.Equal(m.copies, want) {
+		t.Fatalf("copied %v, want %v", m.copies, want)
+	}
+
+	if len(res.Manifest.Objects) != 5 {
+		t.Fatalf("the manifest must name the skipped objects too: %+v", res.Manifest.Objects)
+	}
+}
+
+func TestTheNextBackupWhenTheFirstMissesASegment(t *testing.T) {
+	m := archive()
+	delete(m.objects, srcDir+"wals/0000000200000001/000000020000000100000000")
+	m.objects[srcDir+"wals/0000000200000001/000000020000000100000003"] = "w3"
+
+	var logged []string
+
+	o := options("2026-11")
+	o.Logf = func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) }
+
+	res, err := Run(context.Background(), m, o, time.Date(2026, 11, 4, 6, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if res.Manifest.BackupID != "20261103T020000" || len(logged) != 1 || !strings.Contains(logged[0], "not archived") {
+		t.Fatalf("backup %s, logged %v", res.Manifest.BackupID, logged)
+	}
+}
+
+func TestEveryMonthTheSourceStillHoldsIsDue(t *testing.T) {
+	m := archive()
+	now := time.Date(2027, 1, 2, 6, 0, 0, 0, time.UTC)
+
+	// Born in November: nothing before it is due. December has no backup and
+	// January does: December fails the run, the other two are still copied.
+	m.objects[srcDir+"base/20270101T020000/data.tar"] = "data-jan"
+	m.objects[srcDir+"base/20270101T020000/backup.info"] = info("DONE", "000000020000000100000001", "000000020000000100000001")
+
+	res, err := RunDue(context.Background(), m, options(""), now)
+	if err == nil || !strings.Contains(err.Error(), "month 2026-12") || strings.Contains(err.Error(), "2026-10") {
+		t.Fatalf("err = %v", err)
+	}
+
+	if len(res) != 2 || res[0].Manifest.Month != "2026-11" || res[1].Manifest.Month != "2027-01" {
+		t.Fatalf("results %+v", res)
 	}
 }
 

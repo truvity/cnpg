@@ -254,6 +254,76 @@ func TestTheCheckRunsBeforeAnythingIsCreated(t *testing.T) {
 	assert.Equal(t, "0", f.cms[drillNS+"/"+ResultName(drillNm)].Data[KeyLastResult])
 }
 
+// Two drills of one source share the Cluster and ObjectStore names (the drill
+// of the monthly copy and the normal one): the one that loses the race to
+// create must not delete what the other made.
+func TestARunDeletesOnlyWhatItCreated(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		store bool
+	}{{"the other made the ObjectStore", true}, {"the other made the Cluster", false}} {
+		name := tc.name
+		t.Run(name, func(t *testing.T) {
+			f := fixture()
+			gvr, other := ClusterGVR, key(ClusterGVR, drillNS, drillNm)
+			if tc.store {
+				gvr, other = ObjectStoreGVR, key(ObjectStoreGVR, drillNS, StoreName(drillNm))
+			}
+			o := opts()
+			// The other run creates between this run's look and its create.
+			o.mutate = func(cluster, store *unstructured.Unstructured) {
+				obj := cluster
+				if tc.store {
+					obj = store
+				}
+				theirs := obj.DeepCopy()
+				labels := theirs.GetLabels()
+				labels[LabelRun] = "another-run"
+				theirs.SetLabels(labels)
+				f.put(gvr, theirs)
+			}
+			rep, _, err := runDrill(t, f, healthyDB(), o)
+			assert.ErrorIs(t, err, ErrInProgress)
+			assert.Equal(t, Skip, step(t, rep, "one drill at a time").Status)
+			assert.Contains(t, f.objs, other, "the other run's object stays")
+			assert.NotContains(t, f.deleted, other)
+			assert.Empty(t, f.cms, "a refused run records nothing")
+		})
+	}
+}
+
+func TestAnObjectStoreJustCreatedIsADrillInProgress(t *testing.T) {
+	f := fixture()
+	s := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+		"metadata": map[string]any{"name": StoreName(drillNm), "namespace": drillNS, "labels": map[string]any{LabelManagedBy: ManagedBy}},
+	}}
+	s.SetCreationTimestamp(metav1.NewTime(now.Add(-time.Minute)))
+	f.put(ObjectStoreGVR, s)
+	o := opts()
+	o.Timeout = time.Hour
+	_, _, err := runDrill(t, f, healthyDB(), o)
+	assert.ErrorIs(t, err, ErrInProgress)
+	assert.Empty(t, f.deleted)
+}
+
+func TestExpectingWhatTheRestoreHolds(t *testing.T) {
+	f := fixture()
+	o := opts()
+	o.DatabasesFromRestore = true
+	p, err := MakePlan(context.Background(), f, mustDefaults(t, o))
+	require.NoError(t, err)
+	assert.Empty(t, p.Databases)
+	assert.Equal(t, "restored", p.DatabasesSource)
+}
+
+func mustDefaults(t *testing.T, o Options) Options {
+	t.Helper()
+	o, err := o.withDefaults()
+	require.NoError(t, err)
+	return o
+}
+
 func managedCluster(age time.Duration, labels map[string]any) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",

@@ -146,6 +146,15 @@ type Options struct {
 	// Now is the clock (default time.Now).
 	Now func() time.Time
 
+	// DatabasesFromRestore, with no Databases given, expects whatever the
+	// restore holds instead of the source's list: for an archive older than
+	// the source, such as a long-kept monthly copy, where a database created
+	// since is not missing.
+	DatabasesFromRestore bool
+
+	// runID marks what this run creates, so that it deletes nothing else.
+	runID string
+
 	// mutate, when set (tests), changes the built objects before the safety
 	// check, to prove the check refuses what it must.
 	mutate func(cluster, store *unstructured.Unstructured)

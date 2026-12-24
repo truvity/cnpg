@@ -39,7 +39,7 @@ redirects the old name, and the Go module is `github.com/truvity/cnpg/v2`.)
 
 - **charts/cnpg-restore-drill** — scheduled restore drills: one CronJob per
   source cluster runs `cnpgctl drill`, which recovers the cluster's archive
-  into a throwaway `Cluster` with the read-only restore identity, checks it
+  into a throwaway `Cluster` with the restore identity, checks it
   (promoted, the expected databases and rows, the recovery point's age),
   records the result and deletes everything it created; `cnpgctl
   drill-metrics` serves the results as `cnpg_restore_drill_*` metrics. See
