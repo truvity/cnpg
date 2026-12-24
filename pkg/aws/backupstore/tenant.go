@@ -301,10 +301,21 @@ type VaultKey struct {
 	AccountID string
 	// Region is the key's and the bucket's region.
 	Region string
+	// PreviousAliases are the aliases of keys that older objects of the
+	// bucket are still encrypted with, after the bucket's default key was
+	// changed. A role may only decrypt with them. Keep an alias here until
+	// the last object under its key has expired.
+	PreviousAliases []string
 }
 
 func (v VaultKey) validate() []error {
 	var errs []error
+
+	for _, alias := range v.PreviousAliases {
+		if !strings.HasPrefix(alias, "alias/") || alias == "alias/" || strings.HasPrefix(alias, "alias/aws/") || strings.ContainsAny(alias, "*?") {
+			errs = append(errs, fmt.Errorf("tenant role policy: VaultKey.PreviousAliases %q is not alias/<name> of a customer-managed key", alias))
+		}
+	}
 
 	switch {
 	case !strings.HasPrefix(v.Alias, "alias/") || v.Alias == "alias/" || strings.ContainsAny(v.Alias, "*?"):
@@ -501,6 +512,12 @@ func TenantRolePolicy(a TenantRolePolicyArgs) (string, error) {
 			}
 
 			statements = append(statements, vaultKeyStatement("Kms"+n, actions, partition, a.BucketARN, *a.VaultKey))
+
+			if previous := a.VaultKey.PreviousAliases; len(previous) > 0 {
+				st := vaultKeyStatement("KmsPrevious"+n, []string{actKMSDecrypt}, partition, a.BucketARN, *a.VaultKey)
+				st[polCondition].(map[string]any)["ForAnyValue:StringEquals"] = map[string]any{"kms:ResourceAliases": previous}
+				statements = append(statements, st)
+			}
 		}
 	}
 

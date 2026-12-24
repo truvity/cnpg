@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## Unreleased
+
+- **Added (chart `cnpg-backup-access`, Go package `backupstore`): `bucket.kms.previousKeyAliases` (`VaultKey.PreviousAliases`), so a bucket's default key can be changed without losing the older backups.** S3 encrypts new objects with the new key; the objects already there stay under the old one. Each role gains a `KmsPrevious…` statement that allows `kms:Decrypt` only, through S3, for its bucket only, on the keys that carry one of the listed aliases. Remove an alias once the last object under its key has expired. **No default change:** unset renders nothing.
+
 ## v2.53.0
 
 - **Fixed (charts `cnpg-cluster`, `cnpg-projects` and `cnpg-project-platform`): scheduled base backups are taken from the primary, so a completed backup of a quiet database is restorable.** Before, the `ScheduledBackup` named no target and the operator took it from a standby.
