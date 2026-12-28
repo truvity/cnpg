@@ -53,6 +53,22 @@ spec:
   # pool's force-drain deadline (devel = no PDB).
   enablePDB: {{ $prod }}
 
+  {{- $sa := .Values.serviceAccount | default dict }}
+  {{- if or $sa.annotations $sa.labels }}
+  # Metadata of the ServiceAccount the operator creates for this cluster,
+  # named like the Cluster.
+  serviceAccountTemplate:
+    metadata:
+      {{- with $sa.annotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $sa.labels }}
+      labels:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- end }}
+
   {{- with .Values.primaryLease }}
   # The Kubernetes Lease the primary holds and renews (CloudNativePG 1.30+).
   # The holder writes it every retryPeriodSeconds, so the audit log of a

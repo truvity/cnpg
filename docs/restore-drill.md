@@ -63,6 +63,32 @@ monthly bucket, never in the archive; see [monthly-copy.md](monthly-copy.md).) T
 `<cluster>-restore` and created in that namespace, so every pod that touches
 the archive runs as that ServiceAccount.
 
+**Web identity, beside Pod Identity.** Where pods get their cloud identity from
+an annotation on their ServiceAccount (clusters outside EKS, or IRSA on it),
+there is no association to make: create the restore role with a trust policy
+for `system:serviceaccount:<drill namespace>:<cluster>-restore` yourself
+(`cnpg-backup-access` renders Pod Identity roles only), and put the annotation
+on the drill's entry:
+
+```yaml
+drills:
+  - namespace: shop
+    cluster: shop-pg
+    restoreServiceAccount:
+      annotations:
+        eks.amazonaws.com/role-arn: <the ARN of the restore role>
+```
+
+The chart then renders the ServiceAccount `<cluster>-restore`, and CloudNativePG
+uses it for the drill `Cluster` (below). Exactly one thing may own that
+ServiceAccount: not a second release of this chart for the same drill name (a
+drill with its own `jobName`), and not one that already exists. The
+empty-bootstrap guard of `cnpg-cluster` runs as the same ServiceAccount (below),
+so its pre-sync `Job` needs this release applied first. The cluster's own
+archive identity is `cnpg-cluster`'s `serviceAccount.annotations`.
+`cnpgctl verify --check-identity` looks for Pod Identity's variables only, so it
+does not apply to a web identity.
+
 Verified against the versions this repository pins and tests with (operator
 chart 0.29.0, CloudNativePG 1.30.0, also read in 1.30.1; plugin chart 0.7.0,
 barman-cloud plugin v0.13.0, also read in v0.14.0 and v0.15.1), in their source:

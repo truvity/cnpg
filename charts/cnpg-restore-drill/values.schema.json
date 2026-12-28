@@ -11,6 +11,19 @@
         "type": "string"
       }
     },
+    "restoreServiceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Metadata of the restore ServiceAccount (named <drillName>), e.g. a web identity's role annotation. Either one set renders that ServiceAccount.",
+      "properties": {
+        "annotations": {
+          "$ref": "#/definitions/stringMap"
+        },
+        "labels": {
+          "$ref": "#/definitions/stringMap"
+        }
+      }
+    },
     "k8sName": {
       "type": "string",
       "minLength": 1,
@@ -195,6 +208,9 @@
         },
         "suspend": {
           "type": "boolean"
+        },
+        "restoreServiceAccount": {
+          "$ref": "#/definitions/restoreServiceAccount"
         }
       }
     },
@@ -339,6 +355,9 @@
           },
           "suspend": {
             "type": "boolean"
+          },
+          "restoreServiceAccount": {
+            "$ref": "#/definitions/restoreServiceAccount"
           },
           "jobName": {
             "type": "string",

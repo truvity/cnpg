@@ -200,6 +200,7 @@ the entry's non-empty value wins and maps merge key by key.
 | `defaults.checks.statementTimeoutMinutes` | int | `15` | Bound on each SQL statement. |
 | `defaults.checks.maxRecoveryAttempts` | int | `2` | Failed recovery pods that end a drill early. |
 | `defaults.suspend` | bool | `false` | Suspend the CronJob. |
+| `defaults.restoreServiceAccount.annotations`, `.labels` | map | `{}` | For a web identity (set it on the `drills[]` entry: a role is one cluster's). Either one set renders the restore ServiceAccount `<drillName>`; nothing else may create it. See [restore-drill.md](restore-drill.md#identity). |
 | `drills[].namespace`, `.cluster` | string | required | The source `Cluster`. A source appears once. |
 | `drills[].drillName` | string | `<cluster>-restore` | The drill `Cluster`'s name = the restore ServiceAccount's; at most 50 characters, unique, never a runner's or the exporter's ServiceAccount. |
 | `drills[].jobName` | string | `drillName` | A second drill of the same source: own CronJob, runner and result; needs `exporter.enabled: false`. |
@@ -231,6 +232,7 @@ the entry's non-empty value wins and maps merge key by key.
 | `namespace` | string | `""` (required) | Namespace the `Cluster` and its companion resources are rendered into. |
 | `profile` | string | `""` (required) | `devel` (1 instance, no PDB) or `prod` (3 instances, PDB, quorum failover annotation, WAL volume, pod anti-affinity). The render fails when unset or invalid — a misspelled profile must never silently degrade `prod` to `devel`. Platform-injected; a project does not set it. |
 | `labels` | map[string]string | `{}` | Stamped on the `Cluster` CR and, via `inheritedMetadata`, fanned out to Pods/PVCs/Services by the operator's own `INHERITED_LABELS` setting — list a key there too or it goes nowhere. |
+| `serviceAccount.annotations`, `.labels` | map[string]string | `{}` | `spec.serviceAccountTemplate.metadata`: stamped on the ServiceAccount the operator creates under the cluster's name. For a web identity (clusters outside EKS), e.g. `eks.amazonaws.com/role-arn`. Unset renders nothing. Does not reach the empty-bootstrap guard's ServiceAccount (`guards.emptyBootstrap.serviceAccount`, default `<clusterName>-restore`). |
 
 ### `backup` (platform-injected)
 

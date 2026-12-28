@@ -1,0 +1,14 @@
+# A web identity: the role of the cluster's ServiceAccount, for a platform
+# that injects the token from an annotation rather than a Pod Identity
+# association.
+clusterName: pg
+namespace: app
+profile: devel
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/example-pg-archive
+  labels:
+    example.com/tier: database
+backup:
+  enabled: true
+  bucketName: example-backups
