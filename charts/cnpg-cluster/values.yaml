@@ -58,6 +58,17 @@ labels: {}
 # deployment tool's "never prune" markers. Empty = nothing added.
 annotations: {}
 
+# The cluster's ServiceAccount, which CloudNativePG creates under the
+# Cluster's name (spec.serviceAccountTemplate). Where the platform gives pods
+# a cloud identity through a web identity (clusters outside EKS, or IRSA on
+# it), the role goes here. Empty = nothing rendered. The empty-bootstrap
+# guard's Job runs as another ServiceAccount
+# (guards.emptyBootstrap.serviceAccount), which this does not annotate.
+serviceAccount:
+  annotations: {}
+  #  eks.amazonaws.com/role-arn: <the ARN of the archive role>
+  labels: {}
+
 # Backup coordinates (platform-injected: the bucket and the identity
 # that may write to it are the platform's to mint and to hand in here).
 # Empty bucket = archiving off, the usual devel default.

@@ -37,6 +37,15 @@
       "additionalProperties": { "type": "string" },
       "description": "Labels stamped on the Cluster CR and, via inheritedMetadata, fanned out to its Pods/PVCs/Services by the operator's INHERITED_LABELS setting."
     },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Metadata of the ServiceAccount the operator creates for the cluster (spec.serviceAccountTemplate), e.g. a web identity's role annotation. Empty = nothing rendered.",
+      "properties": {
+        "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
     "backup": {
       "type": "object",
       "additionalProperties": false,

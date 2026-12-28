@@ -1,0 +1,12 @@
+# A web identity instead of a Pod Identity association: the chart renders the
+# restore ServiceAccount (named like the drill) with the role annotation.
+defaults:
+  storageClass: example-delete
+drills:
+  - namespace: shop
+    cluster: shop-pg
+    restoreServiceAccount:
+      annotations:
+        eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/example-pg-restore
+      labels:
+        example.com/tier: database

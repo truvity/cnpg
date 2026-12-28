@@ -68,6 +68,16 @@ defaults:
     maxRecoveryAttempts: 2
   # Suspend the CronJob (true wins only when set here or on the entry).
   suspend: false
+  # Metadata of the RESTORE ServiceAccount, named <drillName>, for a platform
+  # that gives pods a cloud identity through a web identity instead of a Pod
+  # Identity association. Either one set: the chart renders that
+  # ServiceAccount, and CloudNativePG runs the drill's pods as it. Nothing
+  # else may create it then (cnpg-backup-access's
+  # restore.createServiceAccount stays false). A role is one cluster's, so set
+  # this on the drills[] entry. See docs/restore-drill.md, "Identity".
+  restoreServiceAccount:
+    annotations: {}
+    labels: {}
 
 # One entry per source cluster.
 #
