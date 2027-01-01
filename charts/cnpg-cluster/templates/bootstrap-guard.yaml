@@ -62,6 +62,42 @@ subjects:
   - kind: ServiceAccount
     name: {{ $sa }}
     namespace: {{ $jobNs }}
+{{- /* The Job's own egress (values guards.emptyBootstrap.platformEgress): TCP
+443 outside `except`, to list the archive. DNS, the API server and the Pod
+Identity agent are the namespace baseline's. A hook one weight before the Job,
+like the Role: an ordinary object would not exist yet at PreSync on a first
+install. */}}
+{{- $pe := $v.platformEgress | default dict }}
+{{- if $pe.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ $jobNs }}
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-weight: "-11"
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $labels | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with $pe.except }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+      ports:
+        - port: 443
+          protocol: TCP
+{{- end }}
 ---
 apiVersion: batch/v1
 kind: Job

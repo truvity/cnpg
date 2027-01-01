@@ -1,0 +1,17 @@
+# The drill's own egress policies on, beside the ingress ones: the recovery
+# Job to the object store, the runners to the drill instances. Two drills, so
+# both names are selected.
+defaults:
+  storageClass: example-delete
+drills:
+  - namespace: shop
+    cluster: shop-pg
+  - namespace: ledger
+    cluster: ledger-pg
+platformEgress:
+  enabled: true
+networkPolicy:
+  enabled: true
+  operator:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: cnpg-system}

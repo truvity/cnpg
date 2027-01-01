@@ -285,6 +285,18 @@ guards:
     # AWS_REGION; with neither the Job fails (exit 2). An S3-compatible
     # store that ignores regions takes any name (e.g. auto).
     region: ""
+    # An egress NetworkPolicy for the Job's pod: TCP 443 outside `except`, to
+    # list the archive. DNS, the Kubernetes API server and the Pod Identity
+    # agent are the namespace baseline's; turn it on only where that baseline
+    # already isolates egress. A hook, like the Job. Independent of the
+    # chart's top-level platformEgress (the instances').
+    platformEgress:
+      enabled: false
+      except:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 169.254.0.0/16
     # The cnpgctl image (truvity/cnpg's release, ko-built). The tag defaults
     # to the chart's appVersion, which the release stamps with its own
     # version; a digest, when set, is appended.

@@ -1,0 +1,72 @@
+{{- /* The egress a drill starts (values.yaml platformEgress), for a namespace
+whose baseline policy already isolates every pod's egress and does not admit
+pods of the same namespace to each other:
+
+  - the recovery Job's pod: TCP 443 to any address outside `except`, the
+    object store it restores from. A NetworkPolicy cannot name a host, so this
+    is by port and range;
+  - the runners: TCP 5432 to the drill instances, for the checks.
+
+The exporter starts nothing but DNS and the Kubernetes API, and the drill
+instance nothing but those either (the recovery Job reads the archive): both
+are the namespace baseline's, as is the Pod Identity agent. Off by default;
+NetworkPolicies are a union, so it only adds. */}}
+{{- $pe := .Values.platformEgress | default dict }}
+{{- if and .Values.drills $pe.enabled }}
+{{- $names := list }}
+{{- range include "cnpg-restore-drill.resolved" . | fromJsonArray }}
+{{- $names = append $names .drillName }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-recovery-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cnpg-restore-drill.labels" (dict "root" . "component" "drill") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/jobRole: full-recovery
+    matchExpressions:
+      - key: cnpg.io/cluster
+        operator: In
+        values: {{ toJson $names }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with $pe.except }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+      ports:
+        - port: 443
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-runner-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cnpg-restore-drill.labels" (dict "root" . "component" "runner") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "cnpg-restore-drill.selector" (dict "root" . "component" "runner") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/podRole: instance
+            matchExpressions:
+              - key: cnpg.io/cluster
+                operator: In
+                values: {{ toJson $names }}
+      ports:
+        - port: 5432
+          protocol: TCP
+{{- end }}

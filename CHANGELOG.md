@@ -4,6 +4,16 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## v2.57.0
+
+- **Added: egress policies for the jobs**, for a namespace whose baseline isolates egress and does not admit its own pods to each other.
+  - **Chart `cnpg-restore-drill`, `platformEgress.enabled`.** `<release>-recovery-egress`: the recovery Job's pod to TCP 443 outside `except`. `<release>-runner-egress`: the runners to the drill instances on 5432.
+  - **Chart `cnpg-monthly-copy`, `platformEgress.enabled`.** `<release>-platform-egress`: the copy pods to TCP 443 outside `except`.
+  - **Chart `cnpg-cluster`, and `cnpg-projects` by generation, `guards.emptyBootstrap.platformEgress.enabled`.** `<clusterName>-bootstrap-guard`: the guard's pod to TCP 443 outside `except`, as a hook one weight before the Job. Turned off again, the last hook object stays until it is deleted by hand, like the guard's other hook objects.
+  - **`except`** defaults to `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `169.254.0.0/16`, as for the instances' `platformEgress`.
+  - **Not in them:** DNS, the Kubernetes API server and the Pod Identity agent, which the namespace's baseline names.
+- **No default change.** Every value is off by default, and without them every existing render is byte for byte what it was.
+
 ## v2.56.0
 
 - **Added (chart `cnpg-cluster`, and `cnpg-projects` by generation): `serviceAccount.annotations` and `serviceAccount.labels`**, rendered into `spec.serviceAccountTemplate`, so a cluster outside EKS can name its archive role by web identity.

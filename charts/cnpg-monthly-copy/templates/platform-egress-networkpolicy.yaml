@@ -1,0 +1,33 @@
+{{- /* The egress a monthly copy starts (values.yaml platformEgress), for a
+namespace whose baseline policy already isolates every pod's egress: TCP 443
+to any address outside `except`, the object store (the copy is server side,
+between two buckets; there is no database connection and no Kubernetes API
+access). DNS and the Pod Identity agent are the namespace baseline's. Off by
+default; NetworkPolicies are a union, so it only adds. */}}
+{{- $pe := .Values.platformEgress | default dict }}
+{{- if and .Values.copies $pe.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-platform-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cnpg-monthly-copy.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: cnpg-monthly-copy
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with $pe.except }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+      ports:
+        - port: 443
+          protocol: TCP
+{{- end }}
