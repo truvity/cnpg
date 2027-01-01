@@ -1,7 +1,21 @@
 {{- /* Refuses the attributes that make a DatabaseRole a platform decision.
 A product declares roles in its own namespace; superuser, replication,
 bypassrls, createrole and createdb are not its to grant itself, nor
-(forbidPredefinedRoles) membership in a pg_* predefined role. */}}
+(forbidPredefinedRoles) membership in a pg_* predefined role.
+
+Namespaces with an entry in admission.databaseRoleGuard.namespaces (delivered
+through a parameter ConfigMap keyed by NAMESPACE NAME) are also held to name,
+membership and ownership rules: a product's DatabaseRole and Database are named
+under the namespace's role prefixes and never take a name the platform renders,
+a product role is a member of such names only, and a Database's owner (and
+schema owners) are held to the same. What the platform renders is listed by
+exact name, and a listed name is valid only on its canonical object
+(<cluster>-<name>, or <cluster>-role-<name> for a slot role, "_" as "-"):
+admission cannot tell a platform's object from a product's (one Argo identity
+applies both), so "a product must not take a platform name" can only be
+enforced as "that name belongs to its canonical object". A product that
+updates that canonical object is not stopped by the name rule. With no
+namespaces entry, none of this renders. */}}
 {{- $g := .Values.admission.databaseRoleGuard }}
 {{- if $g.enabled }}
 {{- if not $g.namespaceSelector }}
@@ -10,6 +24,12 @@ bypassrls, createrole and createdb are not its to grant itself, nor
 {{- if and (not $g.namespaceSelector.matchLabels) (not $g.namespaceSelector.matchExpressions) }}
 {{- fail "admission.databaseRoleGuard.namespaceSelector needs matchLabels or matchExpressions" }}
 {{- end }}
+{{- if and $g.namespaces $g.exemptLabel }}
+{{- fail "admission.databaseRoleGuard.exemptLabel cannot be set with namespaces: a product can put the label on its own object and pass every rule; people roles are exempt by exact name (namespaces.<name>.people)" }}
+{{- end }}
+{{- $params := $g.params | default dict }}
+{{- $paramsName := $params.name | default "cnpg-database-role-guard-params" }}
+{{- $paramsNamespace := $params.namespace | default .Release.Namespace }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -28,6 +48,15 @@ spec:
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE"]
         resources: ["databaseroles"]
+  {{- if $g.namespaces }}
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  {{- /* A namespace with no entry has no prefix, which switches the entry
+  rules off. */}}
+  variables:
+    {{- include "cnpg-platform.guardVariables" . | nindent 4 }}
+  {{- end }}
   validations:
     {{- range $attr := $g.forbid }}
     - expression: {{ printf "!has(object.spec.%s) || object.spec.%s == false" $attr $attr | quote }}
@@ -35,8 +64,19 @@ spec:
       reason: Forbidden
     {{- end }}
     {{- if $g.forbidPredefinedRoles }}
-    - expression: "!has(object.spec.inRoles) || object.spec.inRoles.all(r, !r.startsWith('pg_'))"
+    {{- /* A namespace with an entry is held to the membership rule below,
+    which lets the exact <people>_read role carry pg_read_all_data and no
+    other role carry any pg_* role. */}}
+    - expression: "{{ if $g.namespaces }}variables.prefixes.size() != 0 || {{ end }}!has(object.spec.inRoles) || object.spec.inRoles.all(r, !r.startsWith('pg_'))"
       message: "a DatabaseRole may not be a member of a pg_* predefined role: pg_read_all_data and pg_write_all_data reach every database of the cluster"
+      reason: Forbidden
+    {{- end }}
+    {{- if $g.namespaces }}
+    - expression: "variables.prefixes.size() == 0 || (object.spec.name in variables.reserved ? object.metadata.name == object.spec.cluster.name + (object.spec.name in variables.slotRoles ? '-role-' : '-') + object.spec.name.replace('_', '-') : variables.prefixes.exists(p, object.spec.name.startsWith(p)) && !(object.spec.name in variables.owners))"
+      message: "in this namespace a DatabaseRole's spec.name must start with one of the namespace's role prefixes; a name the platform renders is only valid on the platform's own object"
+      reason: Forbidden
+    - expression: "variables.prefixes.size() == 0 || !has(object.spec.inRoles) || object.spec.inRoles.all(r, object.spec.name in variables.reserved ? (r in variables.owners || (r == 'pg_read_all_data' && variables.people != '' && object.spec.name == variables.people + '_read')) : (variables.prefixes.exists(p, r.startsWith(p)) && !(r in variables.reserved) && !(r in variables.owners)))"
+      message: "in this namespace a DatabaseRole may be a member of roles under the namespace's role prefixes only, and never of a role the platform renders"
       reason: Forbidden
     {{- end }}
 ---
@@ -53,6 +93,12 @@ spec:
   policyName: {{ $g.name }}
   validationActions:
     {{- toYaml $g.validationActions | nindent 4 }}
+  {{- if $g.namespaces }}
+  paramRef:
+    name: {{ $paramsName }}
+    namespace: {{ $paramsNamespace }}
+    parameterNotFoundAction: Deny
+  {{- end }}
   matchResources:
     namespaceSelector:
       {{- toYaml $g.namespaceSelector | nindent 6 }}
@@ -62,4 +108,62 @@ spec:
         - key: {{ . }}
           operator: DoesNotExist
     {{- end }}
+{{- if $g.namespaces }}
+{{- /* A Database is a second policy: it shares no field with the attribute
+pins, so each policy type-checks against one kind. */}}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $g.name }}-database
+  labels:
+    {{- include "cnpg-platform.labels" . | nindent 4 }}
+  {{- with (include "cnpg-platform.annotations" (dict "root" . "own" (dict))) }}
+  {{- . | nindent 2 }}
+  {{- end }}
+spec:
+  failurePolicy: {{ $g.failurePolicy }}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["postgresql.cnpg.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["databases"]
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  variables:
+    {{- include "cnpg-platform.guardVariables" . | nindent 4 }}
+  validations:
+    - expression: "variables.prefixes.size() == 0 || (object.spec.name in variables.databases ? object.metadata.name == object.spec.cluster.name + '-' + object.spec.name.replace('_', '-') : variables.prefixes.exists(p, object.spec.name.startsWith(p)))"
+      message: "in this namespace a Database's spec.name must start with one of the namespace's role prefixes; a database the platform renders is only valid on the platform's own object"
+      reason: Forbidden
+    - expression: "variables.prefixes.size() == 0 || (object.spec.name in variables.databases ? object.spec.owner in variables.owners : variables.prefixes.exists(p, object.spec.owner.startsWith(p)) && !(object.spec.owner in variables.reserved) && !(object.spec.owner in variables.owners))"
+      message: "in this namespace a Database's spec.owner must be a role under the namespace's role prefixes that the platform does not render (a platform database: a listed owner)"
+      reason: Forbidden
+    - expression: "variables.prefixes.size() == 0 || !has(object.spec.schemas) || object.spec.schemas.all(s, !has(s.owner) || (object.spec.name in variables.databases ? s.owner in variables.owners : variables.prefixes.exists(p, s.owner.startsWith(p)) && !(s.owner in variables.reserved) && !(s.owner in variables.owners)))"
+      message: "in this namespace a schema's owner is held to the same rule as the Database's spec.owner"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $g.name }}-database
+  labels:
+    {{- include "cnpg-platform.labels" . | nindent 4 }}
+  {{- with (include "cnpg-platform.annotations" (dict "root" . "own" (dict))) }}
+  {{- . | nindent 2 }}
+  {{- end }}
+spec:
+  policyName: {{ $g.name }}-database
+  validationActions:
+    {{- toYaml $g.validationActions | nindent 4 }}
+  paramRef:
+    name: {{ $paramsName }}
+    namespace: {{ $paramsNamespace }}
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      {{- toYaml $g.namespaceSelector | nindent 6 }}
+{{- end }}
 {{- end }}

@@ -222,6 +222,34 @@
               "items": { "type": "string", "enum": ["superuser", "replication", "bypassrls", "createrole", "createdb"] }
             },
             "forbidPredefinedRoles": { "type": "boolean" },
+            "namespaces": {
+              "type": "object",
+              "description": "Entries for the name, membership and ownership rules, keyed by namespace name. Empty = nothing renders.",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["prefixes"],
+                  "properties": {
+                    "prefixes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}_$" }, "description": "The project's role and database name prefixes: each ends in an underscore and does not start with pg_." },
+                    "people": { "type": "string", "pattern": "^$|^[a-z][a-z0-9_]{0,53}$", "description": "The people scope: <people>_admin, _observer and _read are exact names." },
+                    "platformRoles": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" } },
+                    "platformSlotRoles": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" } },
+                    "platformDatabases": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" } },
+                    "ownerNames": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" } }
+                  }
+                }
+              }
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253 },
+                "namespace": { "type": "string", "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$", "maxLength": 63 }
+              }
+            },
             "exemptLabel": { "type": "string", "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$" }
           }
         }

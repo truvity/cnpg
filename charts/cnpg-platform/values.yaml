@@ -211,5 +211,43 @@ admission:
     forbidPredefinedRoles: false
     # A label whose presence exempts a DatabaseRole from the policy (the
     # cnpg-cluster chart's people roles carry cnpg-cluster/people). Empty =
-    # no exemption.
+    # no exemption. The label bypasses EVERY rule of the guard, the attribute
+    # pins included, and a product can set it on its own object; it is
+    # refused together with `namespaces`, whose exemptions are exact names.
     exemptLabel: ""
+    # Name, membership and ownership rules, keyed by namespace NAME (no
+    # Namespace label is read). Empty (default) renders no ConfigMap,
+    # parameter, rule or Database policy. The binding's namespaceSelector must
+    # still select the namespace, or its entry has no effect; a covered
+    # namespace with no entry keeps the attribute pins and
+    # forbidPredefinedRoles only.
+    #
+    # In a namespace with an entry:
+    # - a DatabaseRole's spec.name and a Database's spec.name start with one of
+    #   `prefixes`, and so do every inRoles entry of such a role and the owner
+    #   of such a database (and of its schemas);
+    # - everything the platform renders there is listed by exact name, and a
+    #   product may not use a listed name, join a listed role, or make one own
+    #   its database. A listed object is valid only under its canonical object
+    #   name ("_" written as "-"):
+    #     platformRoles      <cluster>-<role>        (cnpg-cluster)
+    #     platformSlotRoles  <cluster>-role-<role>   (cnpg-database)
+    #     platformDatabases  <cluster>-<database>
+    #     <people>_admin, _observer, _read   <cluster>-<role>
+    #   Listed roles may be members of `ownerNames` only (and <people>_read of
+    #   pg_read_all_data); a listed database is owned by an `ownerNames` role.
+    # Admission cannot tell a platform's object from a product's, so a product
+    # that updates a canonical object is not stopped by the name rule.
+    namespaces: {}
+    #  shop:
+    #    prefixes: [shop_]                         required, each ends in "_"
+    #    people: shared_shop                       the people scope
+    #    platformRoles: []
+    #    platformSlotRoles: [shop_primary_owner, shop_primary_app]
+    #    platformDatabases: [shop_primary, placeholder]
+    #    ownerNames: [shop_primary_owner, placeholder]
+    # The ConfigMap those entries are rendered into. Empty namespace = the
+    # release namespace. A missing ConfigMap denies the request.
+    params:
+      name: cnpg-database-role-guard-params
+      namespace: ""

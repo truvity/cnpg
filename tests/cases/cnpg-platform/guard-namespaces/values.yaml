@@ -1,0 +1,24 @@
+# The guard with two namespaces that have an entry (rules keyed by namespace
+# name, delivered through the parameter ConfigMap) and the blanket pg_* rule
+# on: the DatabaseRole policy, the Database policy and their bindings.
+admission:
+  databaseRoleGuard:
+    enabled: true
+    namespaceSelector:
+      matchLabels: {example.com/tenant: "true"}
+    validationActions: [Deny]
+    failurePolicy: Fail
+    forbidPredefinedRoles: true
+    namespaces:
+      shop:
+        prefixes: [shop_, cart_]
+        people: shared_shop_internal
+        platformRoles: [shop_query]
+        platformSlotRoles: [shop_primary_owner, shop_primary_app]
+        platformDatabases: [shop_primary, placeholder]
+        ownerNames: [shop_primary_owner, placeholder]
+      billing:
+        prefixes: [billing_]
+    params:
+      name: pg-role-guard-params
+      namespace: platform

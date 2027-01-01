@@ -59,12 +59,64 @@ chart renders nothing with its default values.
 | `admission.databaseRoleGuard.forbid` | []string | all five | Subset of `superuser`, `replication`, `bypassrls`, `createrole`, `createdb`. |
 | `admission.databaseRoleGuard.forbidPredefinedRoles` | bool | `false` | Also refuse a `DatabaseRole` whose `inRoles` names a `pg_*` predefined role (`pg_read_all_data` and `pg_write_all_data` reach every database of a cluster). Turn it on, Deny last, once no live role holds one. |
 | `admission.databaseRoleGuard.exemptLabel` | string | `""` | A label whose presence exempts a `DatabaseRole` from the policy (the binding's `objectSelector`: `DoesNotExist`). `cnpg-cluster` labels its people roles `cnpg-cluster/people`. Empty = no exemption. |
+| `admission.databaseRoleGuard.namespaces` | map | `{}` | Entries for the name, membership and ownership rules, keyed by namespace name. Empty renders nothing new. Refused together with `exemptLabel`. See [the per-namespace rules](#per-namespace-name-membership-and-ownership-rules). |
+| `admission.databaseRoleGuard.params.name` / `.namespace` | string | `cnpg-database-role-guard-params` / release namespace | The ConfigMap the entries are rendered into. A missing ConfigMap denies the request. |
 | `admission.databaseRoleGuard.validationActions` | []string | `[Deny]` | `Deny`, `Warn`, `Audit`. |
 | `admission.databaseRoleGuard.failurePolicy` | string | `Fail` | `Fail` or `Ignore`. |
 | `admission.databaseRoleGuard.name` | string | `cnpg-database-role-guard` | Policy and binding name. |
 
 The guard assumes the `DatabaseRole` spec fields `superuser`, `replication`,
 `bypassrls` and `createrole`; a spec that omits one is accepted.
+
+### Per-namespace name, membership and ownership rules
+
+For a namespace where a product can declare databases and roles, an entry in
+`admission.databaseRoleGuard.namespaces` holds the product to its own names.
+The entries are rendered into one ConfigMap that the policies read through
+`paramKind` and `paramRef` (`parameterNotFoundAction: Deny`). The key is the
+namespace name; no label picks or skips an entry. With any entry, a second
+policy `<name>-database` covers `Database` objects.
+
+```yaml
+admission:
+  databaseRoleGuard:
+    namespaces:
+      shop:                                   # the namespace NAME
+        prefixes: [shop_]                     # required; each ends in "_", never pg_
+        people: shared_shop                   # <people>_admin|observer|read
+        platformRoles: []                     # rendered by cnpg-cluster
+        platformSlotRoles: [shop_primary_owner, shop_primary_app]
+        platformDatabases: [shop_primary, placeholder]
+        ownerNames: [shop_primary_owner, placeholder]
+```
+
+In a namespace with an entry:
+
+- A `DatabaseRole`'s and a `Database`'s `spec.name` starts with one of
+  `prefixes`, and is not a name the platform renders.
+- Every `inRoles` entry of a product role starts with a prefix and is neither a
+  platform role, a people role nor an `ownerNames` role.
+- A product `Database`'s `spec.owner`, and each `spec.schemas[].owner`, is held
+  to the same rule.
+- A name the platform renders is valid only on its canonical object (`_`
+  written as `-`): `<cluster>-<role>` for `platformRoles` and the people
+  roles, `<cluster>-role-<role>` for `platformSlotRoles`,
+  `<cluster>-<database>` for `platformDatabases`. A listed role joins
+  `ownerNames` only (`<people>_read` also `pg_read_all_data`); a listed
+  database and its schemas are owned by an `ownerNames` role.
+- The attribute pins apply as everywhere the guard covers.
+
+List **everything** the platform renders in the namespace: an unlisted
+platform object outside the prefixes (the `placeholder` database of `initdb`,
+the owners a test cluster's people admin joins) is refused like a product's.
+An update by the operator (a finalizer, an annotation) is validated too, so an
+existing object that breaks a rule must be fixed before `Deny`. Run with
+`Audit` first and read the results.
+
+What it does not do. Admission cannot tell a platform's object from a
+product's: both arrive from the same GitOps identity. So a product that
+updates a canonical object is not stopped by the name rule. A covered namespace
+with no entry keeps the attribute pins and `forbidPredefinedRoles` only.
 
 ## charts/cnpg-project-platform
 

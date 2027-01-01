@@ -6,3 +6,12 @@ admission:
     enabled: true
     namespaceSelector:
       matchLabels: {cnpg-conformance/guarded: "true"}
+    # One namespace with an entry (TestGuardNamespaces); the product namespace
+    # has none, so its assertions are unchanged.
+    namespaces:
+      guarded-shop:
+        prefixes: [shop_]
+        people: shop_people
+        platformSlotRoles: [shop_platform]
+        platformDatabases: [shop_main]
+        ownerNames: [shop_platform]
