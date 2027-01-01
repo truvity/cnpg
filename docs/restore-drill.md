@@ -372,8 +372,15 @@ drill `Cluster`s) on 5432 from the runners and on 8000 from
 `networkPolicy.operator` (the CloudNativePG operator reaches each instance's
 status endpoint there; selecting the instances for ingress closes it
 otherwise, so the peers are required), and, when `networkPolicy.metrics` is
-set, ingress to the exporter on 8080 from the scraper. Egress is not rendered.
-Where egress is denied by default, allow:
+set, ingress to the exporter on 8080 from the scraper.
+
+`platformEgress.enabled: true` renders, for a namespace that denies egress by
+default, what a drill starts beyond the namespace's baseline: the recovery
+Job's pod to TCP 443 outside `platformEgress.except` (the object store), and
+the runners to the drill instances on 5432. It is independent of
+`networkPolicy`. The baseline must still allow DNS, the Kubernetes API and the
+Pod Identity agent: listing Egress in a namespace without such a baseline
+would leave these pods with nothing else. In all, a drill needs:
 
 | from | to |
 |---|---|
@@ -399,7 +406,8 @@ Where egress is denied by default, allow:
    the chart version and the image comes with it. `image.digest` pins it
    further.
 4. **Network.** Turn `networkPolicy` on with the operator's peers if the
-   namespace denies ingress, and allow the egress above if it denies egress.
+   namespace denies ingress, and `platformEgress` on if it denies egress
+   ([Network](#network)).
 5. **Monitoring.** With the `PodMonitor` API served, the exporter is scraped
    with `honorLabels`. Otherwise scrape port `metrics` of the pods labelled
    `app.kubernetes.io/name: cnpg-restore-drill, app.kubernetes.io/component:

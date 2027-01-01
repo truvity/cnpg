@@ -513,6 +513,24 @@
         }
       }
     },
+    "platformEgress": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Egress NetworkPolicies of a drill: the recovery Job's pod to TCP 443 outside `except` (the object store) and the runners to the drill instances on 5432. DNS, the API server and the Pod Identity agent are the namespace baseline's. Off by default; turn on only where that baseline exists.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "except": {
+          "type": "array",
+          "description": "IPv4 ranges the 443 rule leaves out. The default leaves out the private ranges and the link-local range.",
+          "items": {
+            "type": "string",
+            "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$"
+          }
+        }
+      }
+    },
     "commonLabels": {
       "$ref": "#/definitions/stringMap"
     }

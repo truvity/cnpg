@@ -173,6 +173,8 @@ second bucket; see [monthly-copy.md](monthly-copy.md). Nothing renders until
 | `resources`, `nodeSelector`, `tolerations`, `podLabels`, `podAnnotations` | | `10m`/`64Mi`, limit `256Mi`; empty | The pods. |
 | `successfulJobsHistoryLimit`, `failedJobsHistoryLimit` | int | `1`, `3` | |
 | `alerts.enabled`, `.kind`, `.maxAgeSeconds`, `.severity`, `.ruleLabels` | | `false`, `PrometheusRule`, `259200`, `warning`, `{}` | `CnpgMonthlyCopyMissing`. |
+| `platformEgress.enabled` | bool | `false` | `NetworkPolicy` `<release>-platform-egress`: the copy pods to TCP 443 outside `except`. Only where a namespace baseline allows DNS and the Pod Identity agent ([monthly-copy.md](monthly-copy.md#network)). |
+| `platformEgress.except` | list of IPv4 ranges | private and link-local ranges | Left out of the 443 rule. |
 | `commonLabels` | map | `{}` | On every object. |
 
 ## charts/cnpg-restore-drill
@@ -220,6 +222,8 @@ the entry's non-empty value wins and maps merge key by key.
 | `networkPolicy.enabled` | bool | `false` | Ingress to the drill instances (5432 from the runners, 8000 from `operator`) and to the exporter (8080 from `metrics`). |
 | `networkPolicy.operator` | list | `[]` | NetworkPolicyPeer entries for the CloudNativePG operator; required when enabled. |
 | `networkPolicy.metrics` | list | `[]` | NetworkPolicyPeer entries for the scraper; the exporter's policy renders only when set. |
+| `platformEgress.enabled` | bool | `false` | Egress: `<release>-recovery-egress` (the recovery Job's pod to TCP 443 outside `except`) and `<release>-runner-egress` (the runners to the drill instances on 5432). Only where a namespace baseline allows DNS, the API server and the Pod Identity agent ([restore-drill.md](restore-drill.md#network)). |
+| `platformEgress.except` | list of IPv4 ranges | private and link-local ranges | Left out of the 443 rule. |
 | `commonLabels` | map | `{}` | On every object. |
 
 ## charts/cnpg-cluster
@@ -290,6 +294,8 @@ and [runbooks.md](runbooks.md#the-empty-bootstrap-guard-refused-a-sync) for a re
 | `guards.emptyBootstrap.image.*` | — | `ghcr.io/truvity/cnpg/cnpgctl`, tag = the chart's `appVersion`, no digest, `IfNotPresent` | The `cnpgctl` image this repository's release publishes at its own version. |
 | `guards.emptyBootstrap.activeDeadlineSeconds` | int | `300` | A `Job` not finished by then fails, and the sync with it. A refusal (exit 1) fails it at once (`podFailurePolicy`); an error (exit 2) is retried twice. |
 | `guards.emptyBootstrap.resources` | object | `{}` | Empty = `10m`/`32Mi` requested, `64Mi` limit. |
+| `guards.emptyBootstrap.platformEgress.enabled` | bool | `false` | A hook `NetworkPolicy` `{clusterName}-bootstrap-guard` at weight `-11`: the `Job`'s pod to TCP 443 outside `except`. Only where a namespace baseline allows DNS, the API server and the Pod Identity agent. |
+| `guards.emptyBootstrap.platformEgress.except` | list of IPv4 ranges | private and link-local ranges | Left out of the 443 rule. |
 | `guards.stuckReload.enabled` | bool | `false` | **Opt-in** workaround for [cloudnative-pg#11627](https://github.com/cloudnative-pg/cloudnative-pg/issues/11627): a plain `CronJob` (not a hook) running `cnpgctl guard stuck-reload`, which runs `SELECT pg_reload_conf()` on every ready instance when the `Cluster` has shown `Ready=False` for `stuckFor` at one of `phases` with every instance ready ([cnpgctl.md](cnpgctl.md#guard-stuck-reload)). Renders the `CronJob`, its own ServiceAccount `{clusterName}-stuck-reload`, a `Role` (`get` this `Cluster`; `list` pods; `create` `pods/exec` and `events`) and a `RoleBinding`, in the cluster's namespace; no NetworkPolicy (the exec goes through the API server). Nothing changes while it is off. |
 | `guards.stuckReload.schedule` | string | `*/5 * * * *` | Cron schedule, five space-separated fields (minute hour day-of-month month day-of-week; no `@hourly`-style macros, no `CRON_TZ=`), checked by the schema; a run that does not finish is not overlapped (`Forbid`). Every run is a `Job` and a pod: no successful `Job` is kept, one failed `Job` is kept, and a finished `Job` is deleted 120 s after it ends (`ttlSecondsAfterFinished`), so a lower cadence means less pod and pod-IP churn. |
 | `guards.stuckReload.stuckFor` | duration | `5m` | How long `Ready` must have been not-`True`. |

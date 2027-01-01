@@ -159,4 +159,18 @@ networkPolicy:
   # NetworkPolicyPeer entries for the scraper of the exporter.
   metrics: []
 
+# Egress NetworkPolicies for what a drill starts itself: the recovery Job's
+# pod to the object store (TCP 443 outside `except`) and the runners to the
+# drill instances (5432). DNS, the Kubernetes API server and the Pod Identity
+# agent are NOT here: they are the namespace baseline's. Turn it on only where
+# that baseline already isolates egress; elsewhere, listing Egress would leave
+# these pods without DNS. Independent of networkPolicy above.
+platformEgress:
+  enabled: false
+  except:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 169.254.0.0/16
+
 commonLabels: {}

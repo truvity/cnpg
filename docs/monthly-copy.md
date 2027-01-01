@@ -104,6 +104,15 @@ The chart does not create it. It needs:
   prefix, and denies delete and retention bypass to them;
 - a replica in a second region, if the source archive has one.
 
+## Network
+
+A copy pod talks to the object store only (TCP 443), plus DNS and, on EKS, the
+Pod Identity agent. In a namespace whose baseline policy already allows the
+last two but denies other egress, `platformEgress.enabled: true` renders the
+NetworkPolicy `<release>-platform-egress`: TCP 443 outside
+`platformEgress.except` (by default the private and link-local ranges, so an
+object store reached through a private endpoint needs a narrower list).
+
 ## Alert
 
 A run succeeds only while every due month has a complete copy or is accepted as missing. With

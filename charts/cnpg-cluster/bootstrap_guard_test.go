@@ -190,3 +190,48 @@ func TestEmptyBootstrapGuard_Refusals(t *testing.T) {
 	_, err = renderDocs(t, guardValues(map[string]any{"enabled": true, "bucketName": "b", "endpointCA": map[string]any{"name": "ca", "key": "ca.crt"}}, map[string]any{"enabled": true}))
 	require.ErrorContains(t, err, "ambient identity")
 }
+
+// TestEmptyBootstrapGuard_PlatformEgress: off by default; on, a hook
+// NetworkPolicy one weight before the Job, in the Job's namespace, that
+// selects the Job's pod and allows TCP 443 outside the default ranges.
+func TestEmptyBootstrapGuard_PlatformEgress(t *testing.T) {
+	policy := func(guards map[string]any) (map[string]any, map[string]any) {
+		docs, err := renderDocs(t, guardValues(perProjectBackup(), guards))
+		require.NoError(t, err)
+
+		var np map[string]any
+
+		for _, d := range docs["NetworkPolicy"] {
+			if strings.HasSuffix(d["metadata"].(map[string]any)["name"].(string), "-bootstrap-guard") {
+				np = d
+			}
+		}
+
+		return np, hooks(docs)["Job"]
+	}
+
+	np, _ := policy(nil)
+	assert.Nil(t, np, "off by default")
+
+	np, job := policy(map[string]any{"namespace": "app-restore", "platformEgress": map[string]any{"enabled": true}})
+	require.NotNil(t, np)
+	require.NotNil(t, job)
+
+	meta := np["metadata"].(map[string]any)
+	assert.Equal(t, "app-restore", meta["namespace"])
+	assert.Equal(t, "-11", meta["annotations"].(map[string]any)["helm.sh/hook-weight"])
+	assert.Equal(t, "pre-install,pre-upgrade", meta["annotations"].(map[string]any)["helm.sh/hook"])
+
+	spec := np["spec"].(map[string]any)
+	assert.Equal(t, []any{"Egress"}, spec["policyTypes"])
+	assert.Equal(t,
+		job["spec"].(map[string]any)["template"].(map[string]any)["metadata"].(map[string]any)["labels"],
+		spec["podSelector"].(map[string]any)["matchLabels"])
+
+	rules := spec["egress"].([]any)
+	require.Len(t, rules, 1)
+	assert.Equal(t, []any{map[string]any{"ipBlock": map[string]any{
+		"cidr":   "0.0.0.0/0",
+		"except": []any{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"},
+	}}}, rules[0].(map[string]any)["to"])
+}

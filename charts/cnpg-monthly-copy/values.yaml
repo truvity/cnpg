@@ -72,4 +72,16 @@ alerts:
   severity: warning
   ruleLabels: {}
 
+# An egress NetworkPolicy for the copy pods: TCP 443 outside `except`, to the
+# object store. DNS and the Pod Identity agent are NOT here: they are the
+# namespace baseline's. Turn it on only where that baseline already isolates
+# egress; elsewhere, listing Egress would leave the pods without DNS.
+platformEgress:
+  enabled: false
+  except:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 169.254.0.0/16
+
 commonLabels: {}
