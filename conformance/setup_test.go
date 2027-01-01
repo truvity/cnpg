@@ -208,7 +208,14 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: %s
-`, appNS, otherNS)
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: %s
+  labels:
+    cnpg-conformance/guarded: "true"
+`, appNS, otherNS, shopNS)
 
 	if _, err := s.apply(manifest); err != nil {
 		return err

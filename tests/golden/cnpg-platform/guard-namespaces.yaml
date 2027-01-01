@@ -1,0 +1,178 @@
+---
+# Source: cnpg-platform/templates/database-role-guard-params.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pg-role-guard-params
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: cnpg-platform
+    app.kubernetes.io/instance: cnpg-platform
+    app.kubernetes.io/managed-by: Helm
+data:
+  billing.prefixes: "billing_"
+  shop.prefixes: "shop_,cart_"
+  shop.people: "shared_shop_internal"
+  shop.platformRoles: "shop_query"
+  shop.slotRoles: "shop_primary_owner,shop_primary_app"
+  shop.databases: "shop_primary,placeholder"
+  shop.owners: "shop_primary_owner,placeholder"
+
+---
+# Source: cnpg-platform/templates/database-role-guard.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cnpg-database-role-guard
+  labels:
+    app.kubernetes.io/name: cnpg-platform
+    app.kubernetes.io/instance: cnpg-platform
+    app.kubernetes.io/managed-by: Helm
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["postgresql.cnpg.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["databaseroles"]
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  variables:
+    - name: ns
+      expression: "namespaceObject.metadata.name"
+    - name: prefixes
+      expression: "has(params.data) && (variables.ns + '.prefixes') in params.data ? params.data[variables.ns + '.prefixes'].split(',') : []"
+    - name: platformRoles
+      expression: "has(params.data) && (variables.ns + '.platformRoles') in params.data ? params.data[variables.ns + '.platformRoles'].split(',') : []"
+    - name: slotRoles
+      expression: "has(params.data) && (variables.ns + '.slotRoles') in params.data ? params.data[variables.ns + '.slotRoles'].split(',') : []"
+    - name: databases
+      expression: "has(params.data) && (variables.ns + '.databases') in params.data ? params.data[variables.ns + '.databases'].split(',') : []"
+    - name: owners
+      expression: "has(params.data) && (variables.ns + '.owners') in params.data ? params.data[variables.ns + '.owners'].split(',') : []"
+    - name: people
+      expression: "has(params.data) && (variables.ns + '.people') in params.data ? params.data[variables.ns + '.people'] : ''"
+    - name: reserved
+      expression: "variables.platformRoles + variables.slotRoles + (variables.people == '' ? [] : [variables.people + '_admin', variables.people + '_observer', variables.people + '_read'])"
+  validations:
+    - expression: "!has(object.spec.superuser) || object.spec.superuser == false"
+      message: "a DatabaseRole may not set superuser: that attribute is the platform's to grant"
+      reason: Forbidden
+    - expression: "!has(object.spec.replication) || object.spec.replication == false"
+      message: "a DatabaseRole may not set replication: that attribute is the platform's to grant"
+      reason: Forbidden
+    - expression: "!has(object.spec.bypassrls) || object.spec.bypassrls == false"
+      message: "a DatabaseRole may not set bypassrls: that attribute is the platform's to grant"
+      reason: Forbidden
+    - expression: "!has(object.spec.createrole) || object.spec.createrole == false"
+      message: "a DatabaseRole may not set createrole: that attribute is the platform's to grant"
+      reason: Forbidden
+    - expression: "!has(object.spec.createdb) || object.spec.createdb == false"
+      message: "a DatabaseRole may not set createdb: that attribute is the platform's to grant"
+      reason: Forbidden
+    - expression: "variables.prefixes.size() != 0 || !has(object.spec.inRoles) || object.spec.inRoles.all(r, !r.startsWith('pg_'))"
+      message: "a DatabaseRole may not be a member of a pg_* predefined role: pg_read_all_data and pg_write_all_data reach every database of the cluster"
+      reason: Forbidden
+    - expression: "variables.prefixes.size() == 0 || (object.spec.name in variables.reserved ? object.metadata.name == object.spec.cluster.name + (object.spec.name in variables.slotRoles ? '-role-' : '-') + object.spec.name.replace('_', '-') : variables.prefixes.exists(p, object.spec.name.startsWith(p)) && !(object.spec.name in variables.owners))"
+      message: "in this namespace a DatabaseRole's spec.name must start with one of the namespace's role prefixes; a name the platform renders is only valid on the platform's own object"
+      reason: Forbidden
+    - expression: "variables.prefixes.size() == 0 || !has(object.spec.inRoles) || object.spec.inRoles.all(r, object.spec.name in variables.reserved ? (r in variables.owners || (r == 'pg_read_all_data' && variables.people != '' && object.spec.name == variables.people + '_read')) : (variables.prefixes.exists(p, r.startsWith(p)) && !(r in variables.reserved) && !(r in variables.owners)))"
+      message: "in this namespace a DatabaseRole may be a member of roles under the namespace's role prefixes only, and never of a role the platform renders"
+      reason: Forbidden
+
+---
+# Source: cnpg-platform/templates/database-role-guard.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cnpg-database-role-guard-database
+  labels:
+    app.kubernetes.io/name: cnpg-platform
+    app.kubernetes.io/instance: cnpg-platform
+    app.kubernetes.io/managed-by: Helm
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["postgresql.cnpg.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["databases"]
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  variables:
+    - name: ns
+      expression: "namespaceObject.metadata.name"
+    - name: prefixes
+      expression: "has(params.data) && (variables.ns + '.prefixes') in params.data ? params.data[variables.ns + '.prefixes'].split(',') : []"
+    - name: platformRoles
+      expression: "has(params.data) && (variables.ns + '.platformRoles') in params.data ? params.data[variables.ns + '.platformRoles'].split(',') : []"
+    - name: slotRoles
+      expression: "has(params.data) && (variables.ns + '.slotRoles') in params.data ? params.data[variables.ns + '.slotRoles'].split(',') : []"
+    - name: databases
+      expression: "has(params.data) && (variables.ns + '.databases') in params.data ? params.data[variables.ns + '.databases'].split(',') : []"
+    - name: owners
+      expression: "has(params.data) && (variables.ns + '.owners') in params.data ? params.data[variables.ns + '.owners'].split(',') : []"
+    - name: people
+      expression: "has(params.data) && (variables.ns + '.people') in params.data ? params.data[variables.ns + '.people'] : ''"
+    - name: reserved
+      expression: "variables.platformRoles + variables.slotRoles + (variables.people == '' ? [] : [variables.people + '_admin', variables.people + '_observer', variables.people + '_read'])"
+  validations:
+    - expression: "variables.prefixes.size() == 0 || (object.spec.name in variables.databases ? object.metadata.name == object.spec.cluster.name + '-' + object.spec.name.replace('_', '-') : variables.prefixes.exists(p, object.spec.name.startsWith(p)))"
+      message: "in this namespace a Database's spec.name must start with one of the namespace's role prefixes; a database the platform renders is only valid on the platform's own object"
+      reason: Forbidden
+    - expression: "variables.prefixes.size() == 0 || (object.spec.name in variables.databases ? object.spec.owner in variables.owners : variables.prefixes.exists(p, object.spec.owner.startsWith(p)) && !(object.spec.owner in variables.reserved) && !(object.spec.owner in variables.owners))"
+      message: "in this namespace a Database's spec.owner must be a role under the namespace's role prefixes that the platform does not render (a platform database: a listed owner)"
+      reason: Forbidden
+    - expression: "variables.prefixes.size() == 0 || !has(object.spec.schemas) || object.spec.schemas.all(s, !has(s.owner) || (object.spec.name in variables.databases ? s.owner in variables.owners : variables.prefixes.exists(p, s.owner.startsWith(p)) && !(s.owner in variables.reserved) && !(s.owner in variables.owners)))"
+      message: "in this namespace a schema's owner is held to the same rule as the Database's spec.owner"
+      reason: Forbidden
+
+---
+# Source: cnpg-platform/templates/database-role-guard.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cnpg-database-role-guard
+  labels:
+    app.kubernetes.io/name: cnpg-platform
+    app.kubernetes.io/instance: cnpg-platform
+    app.kubernetes.io/managed-by: Helm
+spec:
+  policyName: cnpg-database-role-guard
+  validationActions:
+    - Deny
+  paramRef:
+    name: pg-role-guard-params
+    namespace: platform
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        example.com/tenant: "true"
+
+---
+# Source: cnpg-platform/templates/database-role-guard.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cnpg-database-role-guard-database
+  labels:
+    app.kubernetes.io/name: cnpg-platform
+    app.kubernetes.io/instance: cnpg-platform
+    app.kubernetes.io/managed-by: Helm
+spec:
+  policyName: cnpg-database-role-guard-database
+  validationActions:
+    - Deny
+  paramRef:
+    name: pg-role-guard-params
+    namespace: platform
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        example.com/tenant: "true"

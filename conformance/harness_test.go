@@ -55,6 +55,7 @@ const (
 	// The product namespace, the cluster and the roles the suite installs.
 	appNS       = "app"
 	otherNS     = "other"
+	shopNS      = "guarded-shop" // has an entry in the guard's namespaces
 	pgName      = "pg"
 	roleRW      = "app_rw"
 	roleRO      = "app_ro"

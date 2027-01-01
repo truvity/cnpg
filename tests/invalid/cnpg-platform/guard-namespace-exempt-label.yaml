@@ -1,0 +1,7 @@
+admission:
+  databaseRoleGuard:
+    enabled: true
+    namespaceSelector: {matchLabels: {a: b}}
+    exemptLabel: cnpg-cluster/people
+    namespaces:
+      shop: {prefixes: [shop_]}
