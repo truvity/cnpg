@@ -4,6 +4,10 @@ One heading per tag, newest first, prose written for a consumer deciding
 whether to move. See `docs/adoption.md` for the zero-diff gate every
 upgrade is expected to clear.
 
+## v2.58.1
+
+- **Fixed (chart `cnpg-restore-drill`, `platformEgress.enabled`): the runners can connect to the restored database where the network policy implementation resolves a Service's ClusterIP by the policy's pod selector.** `<release>-runner-egress` selects the drill instances by `cnpg.io/cluster` alone; it also asked for `cnpg.io/podRole: instance`, which the `<drill>-rw` Service does not select on, so the connection timed out although the recovery had worked. The ingress policy is unchanged. **Changes only a render with `platformEgress.enabled`.**
+
 ## v2.58.0
 
 - **Added (chart `cnpg-platform`): per-namespace rules for the database guard, `admission.databaseRoleGuard.namespaces`.** In a namespace with an entry, a product's `DatabaseRole` and `Database` are named under the project's role prefixes and never take a name the platform renders, its `inRoles` stay under them, and a `Database`'s `spec.owner` and schema owners are held to the same; what the platform renders (people roles included) is listed by exact name and valid only on its canonical object. A second `ValidatingAdmissionPolicy`, `<name>-database`, covers `Database`. `exemptLabel` is refused together with entries. **No default change:** with no entry, every existing render is byte for byte what it was.

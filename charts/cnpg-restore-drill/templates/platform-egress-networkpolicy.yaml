@@ -7,6 +7,13 @@ pods of the same namespace to each other:
     is by port and range;
   - the runners: TCP 5432 to the drill instances, for the checks.
 
+The runners' rule selects on cnpg.io/cluster alone, without cnpg.io/podRole.
+They connect through the Service <drill>-rw, and some NetworkPolicy
+implementations add a Service's ClusterIP to an egress rule only when the
+rule's pod selector matches the Service's own selector. CloudNativePG's -rw
+Service selects cnpg.io/cluster and cnpg.io/instanceRole, not podRole: with
+podRole here the connection times out. Do not add it back.
+
 The exporter starts nothing but DNS and the Kubernetes API, and the drill
 instance nothing but those either (the recovery Job reads the archive): both
 are the namespace baseline's, as is the Pod Identity agent. Off by default;
@@ -60,8 +67,6 @@ spec:
   egress:
     - to:
         - podSelector:
-            matchLabels:
-              cnpg.io/podRole: instance
             matchExpressions:
               - key: cnpg.io/cluster
                 operator: In
