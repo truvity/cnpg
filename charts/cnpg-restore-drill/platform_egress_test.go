@@ -53,6 +53,13 @@ func TestPlatformEgress(t *testing.T) {
 	to := rules[0].(map[string]any)["to"].([]any)
 	require.Len(t, to, 1)
 	assert.Nil(t, to[0].(map[string]any)["ipBlock"], "instances are named by label, not by range")
-	assert.Equal(t, []any{"shop-pg-restore"},
-		get(to[0].(map[string]any), "podSelector", "matchExpressions").([]any)[0].(map[string]any)["values"])
+	// The whole selector, exactly: the runners connect through the Service
+	// <drill>-rw, whose own selector has no cnpg.io/podRole, and a rule that
+	// asks for a label the Service does not select on can leave the ClusterIP
+	// out (see the template).
+	assert.Equal(t, map[string]any{"matchExpressions": []any{map[string]any{
+		"key":      "cnpg.io/cluster",
+		"operator": "In",
+		"values":   []any{"shop-pg-restore"},
+	}}}, to[0].(map[string]any)["podSelector"])
 }

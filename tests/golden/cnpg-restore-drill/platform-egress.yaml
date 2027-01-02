@@ -93,8 +93,6 @@ spec:
   egress:
     - to:
         - podSelector:
-            matchLabels:
-              cnpg.io/podRole: instance
             matchExpressions:
               - key: cnpg.io/cluster
                 operator: In
